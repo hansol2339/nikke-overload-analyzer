@@ -51,9 +51,11 @@ export class CsvExporter {
 
     const header = TABLE_COLUMNS.map((col) => CsvExporter._escape(col.label)).join(",");
     const body = records
-      .map((record) =>
+      .map((record, index) =>
         TABLE_COLUMNS.map((col) =>
-          CsvExporter._escape(record[col.csvKey || col.key] ?? "")
+          CsvExporter._escape(
+            col.key === "rowNum" ? index + 1 : (record[col.csvKey || col.key] ?? "")
+          )
         ).join(",")
       )
       .join("\n");
