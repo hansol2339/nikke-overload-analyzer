@@ -63,6 +63,7 @@ export class NikkeOverloadRecord {
   constructor(data) {
     this.n = String(data.n ?? "Unknown");
     this.lv = Number(data.lv ?? 1);
+    this.attr = data.attr ? String(data.attr) : "";
     this.eaC = Number(data.eaC ?? 0);
     this.eaV = Number(data.eaV ?? 0);
     this.elL = String(data.elL ?? "-");
@@ -77,9 +78,11 @@ export class NikkeOverloadRecord {
   }
 
   /**
-   * Evaluates and caches recommended overload match stats on this record.
+   * Evaluates and caches element (Blablalink scraped first, crawled JSON fallback)
+   * and recommended overload match stats on this record.
    */
   refreshRecommendation() {
+    this.element = this.attr || RecommendationService.getElement(this.n);
     const rec = RecommendationService.evaluate(this);
     this.recText = rec.text;
     this.recMatch = rec.matched;
@@ -92,7 +95,7 @@ export class NikkeOverloadRecord {
    * Factory: builds a record from raw Blablalink API character details + state effect map.
    * @param {object} detail
    * @param {Record<string, {t: string, v: number, l: number}>} effectMap
-   * @param {{n: string, lv: number}} metaInfo
+   * @param {{n: string, lv: number, attr?: string}} metaInfo
    * @returns {NikkeOverloadRecord | null}
    */
   static fromRawCharacter(detail, effectMap, metaInfo) {
@@ -118,6 +121,7 @@ export class NikkeOverloadRecord {
     const row = {
       n: metaInfo?.n || `ID_${detail.name_code}`,
       lv: metaInfo?.lv ?? detail.lv ?? 1,
+      attr: metaInfo?.attr || "",
       eaC: stats.el.count + stats.at.count,
       eaV: +(stats.el.value + stats.at.value).toFixed(2),
       elL: stats.el.getFormattedLevels(),
@@ -193,6 +197,9 @@ export class NikkeOverloadRecord {
       elL: this.elL,
       atL: this.atL,
     };
+    if (this.attr) {
+      out.attr = this.attr;
+    }
     for (const key of STAT_KEYS) {
       out[`${key}C`] = this[`${key}C`];
       out[`${key}V`] = this[`${key}V`];
@@ -283,6 +290,16 @@ export class OverloadRoster {
     return [...list].sort((a, b) => {
       if (sortKey === "n") {
         return a.n.localeCompare(b.n, "ko") * dir;
+      }
+      if (sortKey === "element") {
+        const hasA = a.element && a.element !== "-";
+        const hasB = b.element && b.element !== "-";
+        if (!hasA && !hasB) return 0;
+        if (!hasA) return 1;
+        if (!hasB) return -1;
+        const cmp = a.element.localeCompare(b.element, "ko");
+        if (cmp !== 0) return cmp * dir;
+        return (a.eaV - b.eaV) * dir;
       }
       if (sortKey === "recMatch") {
         if (a.recMatch < 0 && b.recMatch < 0) return 0;
