@@ -17,7 +17,8 @@ export class BookmarkletFactory {
 
   /**
    * Generates a single-line `javascript:...` bookmarklet URI with:
-   * - Foreground DOM scraping BEFORE opening a new tab
+   * - Foreground DOM scraping (name, level, element) BEFORE opening a new tab
+   * - Blablalink API element detection + DOM element icon fallback
    * - Base64 `openid` URL decoding (supports own & public ShiftyPad URLs)
    * - Literal `#`-free URI safe for bookmark bar dragging
    *
@@ -32,7 +33,8 @@ export class BookmarkletFactory {
       String.raw`(async()=>{`,
       `const APP=${safeTarget},CK="__nk_overload_identity__",H={"Content-Type":"application/json","x-channel-type":"2","x-language":"ko"};`,
       String.raw`if(!location.hostname.includes('blablalink.com')){alert('블라블라링크(blablalink.com) 니케 도감 페이지에서 실행해 주세요.');return;}`,
-      String.raw`const dc=[...document.querySelectorAll('div')].filter(e=>{const t=e.innerText||'',w=e.getBoundingClientRect().width;return t.includes('LV.')&&t.length<60&&e.querySelector('img')&&w>60&&w<250;}).map(e=>{const l=e.innerText.split('\n').map(s=>s.trim()).filter(Boolean),m=e.innerText.match(/LV\.\s*(\d+)/);return{n:l.at(-1),lv:m?+m[1]:1};}).filter((v,i,a)=>v.n&&a.findIndex(x=>x.n===v.n)===i);`,
+      String.raw`const parseEl=v=>{if(!v)return'';const s=String(v).toLowerCase();if(/100001|fire|작열/.test(s))return'작열';if(/200001|water|수냉/.test(s))return'수냉';if(/300001|wind|풍압/.test(s))return'풍압';if(/400001|electr|전격/.test(s))return'전격';if(/500001|iron|철갑/.test(s))return'철갑';return'';};`,
+      String.raw`const dc=[...document.querySelectorAll('div')].filter(e=>{const t=e.innerText||'',w=e.getBoundingClientRect().width;return t.includes('LV.')&&t.length<60&&e.querySelector('img')&&w>60&&w<250;}).map(e=>{const l=e.innerText.split('\n').map(s=>s.trim()).filter(Boolean),m=e.innerText.match(/LV\.\s*(\d+)/),ei=[...e.querySelectorAll('img')].find(i=>/element/i.test(i.alt||''))||e.querySelector('img');return{n:l.at(-1),lv:m?+m[1]:1,attr:parseEl((ei?.alt||'')+' '+(ei?.title||'')+' '+(ei?.src||'')+' '+(ei?.className||''))};}).filter((v,i,a)=>v.n&&a.findIndex(x=>x.n===v.n)===i);`,
       String.raw`if(!dc.length){alert('니케 카드가 감지되지 않았습니다.\n시프티패드 → 니케 도감(/shiftyspad/nikke-list) 화면에서 실행해 주세요.');return;}`,
       String.raw`const win=window.open('','_blank');`,
       String.raw`if(win){win.document.title='NIKKE 오버로드 수집 중...';win.document.body.innerHTML='<div style="background:rgb(15,17,26);color:rgb(229,231,235);font-family:sans-serif;min-height:100vh;display:flex;align-items:center;justify-content:center;margin:0"><p>블라블라링크에서 오버로드 데이터를 수집·압축하는 중입니다...</p></div>';}`,
@@ -59,11 +61,12 @@ export class BookmarkletFactory {
       String.raw`const F=o=>Array.isArray(o)&&o[0]?.name_code?o:o&&typeof o==='object'?Object.values(o).map(F).find(Boolean):null;`,
       String.raw`const cl=F((await P('GetUserCharacters',B))?.data)||[];`,
       String.raw`if(!cl.length){closeWin();localStorage.removeItem(CK);alert('니케 목록 조회 실패 (로그인 상태 및 시프티패드 공개 설정을 확인해 주세요)');return;}`,
+      String.raw`const cm={};cl.forEach(c=>cm[c.name_code]=c);`,
       String.raw`const codes=cl.map(c=>+c.name_code),ds=[],em={};`,
       String.raw`for(let i=0;i<codes.length;i+=50){const r=await P('GetUserCharacterDetails',{...B,name_codes:codes.slice(i,i+50)});if(r?.data?.character_details)ds.push(...r.data.character_details);for(const e of r?.data?.state_effects||[]){const f=e.function_details?.[0];if(f)em[e.id]={t:f.function_type,v:Math.abs(f.function_value)/100,l:f.level||0};}}`,
-      String.raw`const im={};[...ds].sort((a,b)=>(b.combat||0)-(a.combat||0)).forEach((d,i)=>im[d.name_code]=dc[i]||{n:'ID_'+d.name_code,lv:d.lv||1});`,
+      String.raw`const im={};[...ds].sort((a,b)=>(b.combat||0)-(a.combat||0)).forEach((d,i)=>im[d.name_code]=dc[i]||{n:'ID_'+d.name_code,lv:d.lv||1,attr:''});`,
       String.raw`const SK=['head','torso','arm','leg'].flatMap(p=>[1,2,3].map(n=>p+'_equip_option'+n+'_id')),TM={IncElementDmg:'el',StatAtk:'at',StatAmmoLoad:'am',StatChargeTime:'cs',StatChargeDamage:'cd',StatCritical:'cr',StatCriticalDamage:'cm',StatAccuracyCircle:'hi',StatDef:'df'},rows=[];`,
-      String.raw`for(const d of ds){const s={el:{c:0,v:0,l:[]},at:{c:0,v:0,l:[]},am:{c:0,v:0},cs:{c:0,v:0},cd:{c:0,v:0},cr:{c:0,v:0},cm:{c:0,v:0},hi:{c:0,v:0},df:{c:0,v:0}};let tot=0;for(const k of SK){const e=em[d[k]];if(!e)continue;tot++;const g=s[TM[e.t]];if(g){g.c++;g.v+=e.v;if(g.l)g.l.push(e.l);}}if(tot){const inf=im[d.name_code]||{n:'ID_'+d.name_code,lv:d.lv||1},r={n:inf.n,lv:inf.lv,eaC:s.el.c+s.at.c,eaV:+(s.el.v+s.at.v).toFixed(2),elL:s.el.l.sort((a,b)=>b-a).join('/')||'-',atL:s.at.l.sort((a,b)=>b-a).join('/')||'-'};for(const k of Object.keys(s)){r[k+'C']=s[k].c;r[k+'V']=+s[k].v.toFixed(2);}rows.push(r);}}`,
+      String.raw`for(const d of ds){const s={el:{c:0,v:0,l:[]},at:{c:0,v:0,l:[]},am:{c:0,v:0},cs:{c:0,v:0},cd:{c:0,v:0},cr:{c:0,v:0},cm:{c:0,v:0},hi:{c:0,v:0},df:{c:0,v:0}};let tot=0;for(const k of SK){const e=em[d[k]];if(!e)continue;tot++;const g=s[TM[e.t]];if(g){g.c++;g.v+=e.v;if(g.l)g.l.push(e.l);}}if(tot){const inf=im[d.name_code]||{n:'ID_'+d.name_code,lv:d.lv||1,attr:''},cObj=cm[d.name_code]||{},attr=parseEl(d.element_id||d.element||cObj.element_id||cObj.element)||inf.attr||'',r={n:inf.n,lv:inf.lv,eaC:s.el.c+s.at.c,eaV:+(s.el.v+s.at.v).toFixed(2),elL:s.el.l.sort((a,b)=>b-a).join('/')||'-',atL:s.at.l.sort((a,b)=>b-a).join('/')||'-'};if(attr)r.attr=attr;for(const k of Object.keys(s)){r[k+'C']=s[k].c;r[k+'V']=+s[k].v.toFixed(2);}rows.push(r);}}`,
       String.raw`const payload={v:2,ts:Date.now(),rows};`,
       String.raw`const compress=async obj=>{const b=new TextEncoder().encode(JSON.stringify(obj));const st=new Blob([b]).stream().pipeThrough(new CompressionStream('deflate-raw'));const arr=new Uint8Array(await new Response(st).arrayBuffer());let bin='';for(let i=0;i<arr.length;i+=0x8000)bin+=String.fromCharCode(...arr.subarray(i,i+0x8000));return btoa(bin).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');};`,
       String.raw`if(win&&!win.closed&&typeof CompressionStream!=='undefined'){const tok=await compress(payload);win.location.href=APP+String.fromCharCode(35)+'d='+tok;}else{closeWin();await navigator.clipboard.writeText(JSON.stringify(payload));alert('팝업 차단 또는 브라우저 제약으로 클립보드에 복사했습니다 ('+rows.length+'명).\n웹앱의 데이터 가져오기 창에 붙여넣어 주세요.');}`,
