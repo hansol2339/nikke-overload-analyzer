@@ -8,7 +8,7 @@
 ## 주요 특징
 
 - **Zero-Backend & Zero-Build**: 별도 서버·DB·번들러 없이 GitHub Pages에 푸시만 하면 바로 동작합니다.
-- **하드코딩 유저 ID 완전 제거**: 북마크릿 실행 시 URL 파라미터 → Blablalink 프로필 API → 쿠키 → 웹 스토리지 → 수동 입력 폴백 순으로 현재 로그인한 유저의 `intl_open_id`와 `nikke_area_id`를 동적으로 감지합니다.
+- **유저 동적 감지**: 북마크릿 실행 시 URL 파라미터 → Blablalink 프로필 API → 쿠키 → 웹 스토리지 → 수동 입력 폴백 순으로 현재 로그인한 유저의 `intl_open_id`와 `nikke_area_id`를 동적으로 감지합니다.
 - **원클릭 자동 전송 (URL 해시 압축)**: 팝업 차단 우회 패턴(`window.open` 선실행)과 브라우저 내장 `CompressionStream('deflate-raw')`를 결합해 클릭 한 번으로 GitHub Pages 새 탭에 데이터를 자동 전달합니다.
 - **링크 하나로 스펙 공유**: 압축된 URL 해시(`#d=...`)를 복사해 DB 없이 다른 유저에게 본인의 오버로드 표를 공유할 수 있습니다.
 - **완전한 클라이언트 보안**: 모든 데이터는 사용자 브라우저(`localStorage`)와 URL 해시 내에서만 처리됩니다.
