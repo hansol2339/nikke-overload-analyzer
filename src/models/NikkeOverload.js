@@ -1,0 +1,290 @@
+/**
+ * @fileoverview Domain models for Nikke Overload statistics and roster collections.
+ */
+
+import {
+  EQUIP_OPTION_KEYS,
+  STAT_KEYS,
+  STAT_TYPE_MAP,
+  TRACKED_LEVEL_STATS,
+  FILTER_TYPES,
+} from "../config/constants.js";
+
+/**
+ * Represents an aggregated stat bucket (count, percentage sum, and tier levels).
+ */
+export class OverloadStat {
+  /**
+   * @param {boolean} trackLevels
+   */
+  constructor(trackLevels = false) {
+    this.count = 0;
+    this.value = 0;
+    this.levels = trackLevels ? [] : null;
+  }
+
+  /**
+   * Adds a single overload line effect into this stat bucket.
+   * @param {number} value
+   * @param {number} level
+   */
+  add(value, level = 0) {
+    this.count += 1;
+    this.value += Number(value) || 0;
+    if (this.levels) {
+      this.levels.push(Number(level) || 0);
+    }
+  }
+
+  /**
+   * @returns {number}
+   */
+  getRoundedValue() {
+    return +this.value.toFixed(2);
+  }
+
+  /**
+   * @returns {string}
+   */
+  getFormattedLevels() {
+    if (!this.levels || this.levels.length === 0) return "-";
+    return [...this.levels].sort((a, b) => b - a).join("/");
+  }
+}
+
+/**
+ * Domain entity representing one Nikke's summarized Overload equipment options.
+ */
+export class NikkeOverloadRecord {
+  /**
+   * @param {Record<string, any>} data
+   */
+  constructor(data) {
+    this.n = String(data.n ?? "Unknown");
+    this.lv = Number(data.lv ?? 1);
+    this.eaC = Number(data.eaC ?? 0);
+    this.eaV = Number(data.eaV ?? 0);
+    this.elL = String(data.elL ?? "-");
+    this.atL = String(data.atL ?? "-");
+
+    for (const key of STAT_KEYS) {
+      this[`${key}C`] = Number(data[`${key}C`] ?? 0);
+      this[`${key}V`] = Number(data[`${key}V`] ?? 0);
+    }
+  }
+
+  /**
+   * Factory: builds a record from raw Blablalink API character details + state effect map.
+   * @param {object} detail
+   * @param {Record<string, {t: string, v: number, l: number}>} effectMap
+   * @param {{n: string, lv: number}} metaInfo
+   * @returns {NikkeOverloadRecord | null}
+   */
+  static fromRawCharacter(detail, effectMap, metaInfo) {
+    const stats = Object.fromEntries(
+      STAT_KEYS.map((key) => [key, new OverloadStat(TRACKED_LEVEL_STATS.includes(key))])
+    );
+
+    let totalLines = 0;
+    for (const optionKey of EQUIP_OPTION_KEYS) {
+      const effectId = detail?.[optionKey];
+      const effect = effectMap?.[effectId];
+      if (!effect) continue;
+
+      totalLines += 1;
+      const mappedKey = STAT_TYPE_MAP[effect.t];
+      if (mappedKey && stats[mappedKey]) {
+        stats[mappedKey].add(effect.v, effect.l);
+      }
+    }
+
+    if (totalLines === 0) return null;
+
+    const row = {
+      n: metaInfo?.n || `ID_${detail.name_code}`,
+      lv: metaInfo?.lv ?? detail.lv ?? 1,
+      eaC: stats.el.count + stats.at.count,
+      eaV: +(stats.el.value + stats.at.value).toFixed(2),
+      elL: stats.el.getFormattedLevels(),
+      atL: stats.at.getFormattedLevels(),
+    };
+
+    for (const key of STAT_KEYS) {
+      row[`${key}C`] = stats[key].count;
+      row[`${key}V`] = stats[key].getRoundedValue();
+    }
+
+    return new NikkeOverloadRecord(row);
+  }
+
+  /**
+   * Factory: restores a record from a plain compact row object.
+   * @param {Record<string, any>} row
+   * @returns {NikkeOverloadRecord}
+   */
+  static fromCompactRow(row) {
+    return new NikkeOverloadRecord(row);
+  }
+
+  /**
+   * Total number of recognized overload lines on this Nikke.
+   * @returns {number}
+   */
+  getTotalLines() {
+    return STAT_KEYS.reduce((sum, key) => sum + (this[`${key}C`] || 0), 0);
+  }
+
+  /**
+   * Checks whether this record matches search & category filter criteria.
+   * @param {string} searchQuery
+   * @param {string} filterType
+   * @returns {boolean}
+   */
+  matches(searchQuery, filterType) {
+    if (searchQuery && !this.n.toLowerCase().includes(searchQuery)) {
+      return false;
+    }
+    switch (filterType) {
+      case FILTER_TYPES.HAS_EA:
+        return this.elC > 0 && this.atC > 0;
+      case FILTER_TYPES.HAS_EL:
+        return this.elC > 0;
+      case FILTER_TYPES.HAS_AT:
+        return this.atC > 0;
+      case FILTER_TYPES.HAS_AM:
+        return this.amC > 0;
+      case FILTER_TYPES.HIGH_INVEST:
+        return this.getTotalLines() >= 8;
+      case FILTER_TYPES.ALL:
+      default:
+        return true;
+    }
+  }
+
+  /**
+   * Serializes to a plain compact object suitable for JSON / URL hash compression.
+   * @returns {Record<string, any>}
+   */
+  toCompactRow() {
+    const out = {
+      n: this.n,
+      lv: this.lv,
+      eaC: this.eaC,
+      eaV: this.eaV,
+      elL: this.elL,
+      atL: this.atL,
+    };
+    for (const key of STAT_KEYS) {
+      out[`${key}C`] = this[`${key}C`];
+      out[`${key}V`] = this[`${key}V`];
+    }
+    return out;
+  }
+}
+
+/**
+ * Aggregate root managing a collection of NikkeOverloadRecord instances.
+ */
+export class OverloadRoster {
+  /**
+   * @param {NikkeOverloadRecord[]} records
+   * @param {number} updatedAt
+   */
+  constructor(records = [], updatedAt = Date.now()) {
+    this.records = records;
+    this.updatedAt = updatedAt;
+  }
+
+  /**
+   * @returns {number}
+   */
+  get size() {
+    return this.records.length;
+  }
+
+  /**
+   * @returns {boolean}
+   */
+  isEmpty() {
+    return this.records.length === 0;
+  }
+
+  /**
+   * Returns a filtered and sorted copy of records without mutating original order unexpectedly.
+   * @param {{ query?: string, filterType?: string, sortKey?: string, ascending?: boolean }} options
+   * @returns {NikkeOverloadRecord[]}
+   */
+  query({ query = "", filterType = FILTER_TYPES.ALL, sortKey = "elC", ascending = false } = {}) {
+    const normalizedQuery = query.trim().toLowerCase();
+    const filtered = this.records.filter((r) => r.matches(normalizedQuery, filterType));
+    return OverloadRoster.sortRecords(filtered, sortKey, ascending);
+  }
+
+  /**
+   * Computes KPI summary metrics for a given slice of records.
+   * @param {NikkeOverloadRecord[]} [targetRecords]
+   * @returns {{ nikkeCount: number, totalLines: number, elCount: number, atCount: number }}
+   */
+  getSummary(targetRecords = this.records) {
+    let totalLines = 0;
+    let elCount = 0;
+    let atCount = 0;
+
+    for (const record of targetRecords) {
+      totalLines += record.getTotalLines();
+      if (record.elC > 0) elCount += 1;
+      if (record.atC > 0) atCount += 1;
+    }
+
+    return {
+      nikkeCount: targetRecords.length,
+      totalLines,
+      elCount,
+      atCount,
+    };
+  }
+
+  /**
+   * Serializes roster for storage or URL transfer.
+   * @returns {{ v: number, ts: number, rows: Record<string, any>[] }}
+   */
+  toPayload() {
+    return {
+      v: 2,
+      ts: this.updatedAt,
+      rows: this.records.map((r) => r.toCompactRow()),
+    };
+  }
+
+  /**
+   * Comparator matching original tie-breaker rules.
+   * @param {NikkeOverloadRecord[]} list
+   * @param {string} sortKey
+   * @param {boolean} ascending
+   * @returns {NikkeOverloadRecord[]}
+   */
+  static sortRecords(list, sortKey, ascending) {
+    const dir = ascending ? 1 : -1;
+    return [...list].sort((a, b) => {
+      if (sortKey === "n") {
+        return a.n.localeCompare(b.n, "ko") * dir;
+      }
+      if (sortKey === "elC") {
+        if (a.elC !== b.elC) return (a.elC - b.elC) * dir;
+        if (a.atC !== b.atC) return (a.atC - b.atC) * dir;
+        return (a.eaV - b.eaV) * dir;
+      }
+      if (sortKey === "eaC") {
+        if (a.eaC !== b.eaC) return (a.eaC - b.eaC) * dir;
+        return (a.eaV - b.eaV) * dir;
+      }
+
+      const valA = a[sortKey];
+      const valB = b[sortKey];
+      if (typeof valA === "string" && typeof valB === "string") {
+        return valA.localeCompare(valB, "ko") * dir;
+      }
+      return ((Number(valA) || 0) - (Number(valB) || 0)) * dir;
+    });
+  }
+}
