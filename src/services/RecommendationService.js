@@ -1,5 +1,5 @@
 /**
- * @fileoverview Loads recommended Overload presets from static JSON and evaluates Nikke records.
+ * @fileoverview Loads recommended Overload presets and fallback elements from crawled JSON.
  */
 
 import { STAT_KEYS } from "../config/constants.js";
@@ -18,6 +18,7 @@ const OPTION_LABEL_TO_KEY = Object.freeze({
 
 export class RecommendationService {
   static _normalizedIndex = new Map();
+  static _elementIndex = new Map();
   static _parsedCache = new Map();
   static _updatedAt = null;
 
@@ -40,13 +41,22 @@ export class RecommendationService {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
       const items = json?.items || {};
+      const elements = json?.elements || {};
 
       RecommendationService._normalizedIndex.clear();
+      RecommendationService._elementIndex.clear();
       RecommendationService._parsedCache.clear();
+
       for (const [name, spec] of Object.entries(items)) {
         RecommendationService._normalizedIndex.set(
           RecommendationService._normalizeName(name),
           spec
+        );
+      }
+      for (const [name, elem] of Object.entries(elements)) {
+        RecommendationService._elementIndex.set(
+          RecommendationService._normalizeName(name),
+          String(elem)
         );
       }
       RecommendationService._updatedAt = json?.updatedAt || null;
@@ -62,6 +72,19 @@ export class RecommendationService {
    */
   static getUpdatedAt() {
     return RecommendationService._updatedAt;
+  }
+
+  /**
+   * Returns the fallback element string (e.g. "작열", "수냉") for a Nikke name.
+   * @param {string} name
+   * @returns {string}
+   */
+  static getElement(name) {
+    return (
+      RecommendationService._elementIndex.get(
+        RecommendationService._normalizeName(name)
+      ) || "-"
+    );
   }
 
   /**
