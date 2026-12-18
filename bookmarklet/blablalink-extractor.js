@@ -1,12 +1,26 @@
 /**
  * @fileoverview Developer-readable OOP source of the Blablalink Overload Extractor bookmarklet.
  *
- * Improvements in v2:
- * - Scrapes DOM cards BEFORE opening a new tab (prevents background-tab layout issues).
+ * Features:
+ * - Scrapes DOM cards (name, level, element) BEFORE opening a new tab.
+ * - Extracts character element from Blablalink API (`element_id`/`element`) and card DOM icon.
  * - Validates `/shiftyspad/nikke-list` card presence before starting API calls.
- * - Supports Base64-encoded `openid` URL parameters (e.g. `29080-<intl_open_id>`).
+ * - Supports Base64-encoded `openid` URL parameters.
  * - Zero hardcoded user IDs or cookies.
  */
+
+class ElementDetector {
+  static parse(value) {
+    if (!value) return "";
+    const str = String(value).toLowerCase();
+    if (/100001|fire|작열/.test(str)) return "작열";
+    if (/200001|water|수냉/.test(str)) return "수냉";
+    if (/300001|wind|풍압/.test(str)) return "풍압";
+    if (/400001|electr|전격/.test(str)) return "전격";
+    if (/500001|iron|철갑/.test(str)) return "철갑";
+    return "";
+  }
+}
 
 class IdentityResolver {
   static CACHE_KEY = "__nk_overload_identity__";
@@ -175,7 +189,8 @@ class IdentityResolver {
     );
     if (!input) return null;
     const mParam = input.match(/(?:intl_open_id|openid|open_id)=([^&\s]+)/i);
-    const openId = IdentityResolver.parseId(mParam ? mParam[1] : input) || input.match(/(\d{10,})/)?.[1] || null;
+    const openId =
+      IdentityResolver.parseId(mParam ? mParam[1] : input) || input.match(/(\d{10,})/)?.[1] || null;
     if (!openId) {
       alert("올바른 프로필 URL 또는 숫자 ID를 찾을 수 없습니다.");
       return null;
@@ -199,7 +214,11 @@ class IdentityResolver {
           const pid = IdentityResolver.parseId(v);
           if (pid) result.openId = pid;
         }
-        if (!result.areaId && ["nikke_area_id", "area_id", "game_area_id"].includes(lk) && /^\d{1,4}$/.test(String(v || ""))) {
+        if (
+          !result.areaId &&
+          ["nikke_area_id", "area_id", "game_area_id"].includes(lk) &&
+          /^\d{1,4}$/.test(String(v || ""))
+        ) {
           result.areaId = Number(v);
         }
         if (v && typeof v === "object") walk(v);
@@ -232,6 +251,11 @@ class BlablalinkApiClient {
     const list = this._findCharacterArray(listRes?.data) || [];
     if (!list.length) return null;
 
+    const charMap = {};
+    list.forEach((c) => {
+      charMap[c.name_code] = c;
+    });
+
     const codes = list.map((c) => Number(c.name_code));
     const details = [];
     const effectMap = {};
@@ -256,7 +280,7 @@ class BlablalinkApiClient {
       }
     }
 
-    return { details, effectMap };
+    return { charMap, details, effectMap };
   }
 
   _findCharacterArray(node) {
@@ -274,162 +298,4 @@ class DomMetadataScraper {
       .filter((el) => {
         const text = el.innerText || "";
         const width = el.getBoundingClientRect().width;
-        return text.includes("LV.") && text.length < 60 && el.querySelector("img") && width > 60 && width < 250;
-      })
-      .map((el) => {
-        const lines = el.innerText.split("\n").map((s) => s.trim()).filter(Boolean);
-        const lvMatch = el.innerText.match(/LV\.\s*(\d+)/);
-        return { n: lines.at(-1), lv: lvMatch ? Number(lvMatch[1]) : 1 };
-      })
-      .filter((v, idx, arr) => v.n && arr.findIndex((x) => x.n === v.n) === idx);
-  }
-}
-
-class OverloadAggregator {
-  static OPTION_KEYS = ["head", "torso", "arm", "leg"].flatMap((p) =>
-    [1, 2, 3].map((n) => `${p}_equip_option${n}_id`)
-  );
-  static STAT_MAP = {
-    IncElementDmg: "el",
-    StatAtk: "at",
-    StatAmmoLoad: "am",
-    StatChargeTime: "cs",
-    StatChargeDamage: "cd",
-    StatCritical: "cr",
-    StatCriticalDamage: "cm",
-    StatAccuracyCircle: "hi",
-    StatDef: "df",
-  };
-
-  static aggregate(details, effectMap, domCards) {
-    const metaMap = {};
-    [...details]
-      .sort((a, b) => (b.combat || 0) - (a.combat || 0))
-      .forEach((d, idx) => {
-        metaMap[d.name_code] = domCards[idx] || { n: `ID_${d.name_code}`, lv: d.lv || 1 };
-      });
-
-    const rows = [];
-    for (const d of details) {
-      const s = {
-        el: { c: 0, v: 0, l: [] },
-        at: { c: 0, v: 0, l: [] },
-        am: { c: 0, v: 0 },
-        cs: { c: 0, v: 0 },
-        cd: { c: 0, v: 0 },
-        cr: { c: 0, v: 0 },
-        cm: { c: 0, v: 0 },
-        hi: { c: 0, v: 0 },
-        df: { c: 0, v: 0 },
-      };
-
-      let total = 0;
-      for (const k of OverloadAggregator.OPTION_KEYS) {
-        const eff = effectMap[d[k]];
-        if (!eff) continue;
-        total++;
-        const bucket = s[OverloadAggregator.STAT_MAP[eff.t]];
-        if (bucket) {
-          bucket.c++;
-          bucket.v += eff.v;
-          if (bucket.l) bucket.l.push(eff.l);
-        }
-      }
-
-      if (total > 0) {
-        const meta = metaMap[d.name_code] || { n: `ID_${d.name_code}`, lv: d.lv || 1 };
-        const row = {
-          n: meta.n,
-          lv: meta.lv,
-          eaC: s.el.c + s.at.c,
-          eaV: +(s.el.v + s.at.v).toFixed(2),
-          elL: s.el.l.sort((a, b) => b - a).join("/") || "-",
-          atL: s.at.l.sort((a, b) => b - a).join("/") || "-",
-        };
-        for (const k of Object.keys(s)) {
-          row[`${k}C`] = s[k].c;
-          row[`${k}V`] = +s[k].v.toFixed(2);
-        }
-        rows.push(row);
-      }
-    }
-
-    return rows;
-  }
-}
-
-class PayloadTransporter {
-  static async compressToBase64Url(payload) {
-    const bytes = new TextEncoder().encode(JSON.stringify(payload));
-    const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream("deflate-raw"));
-    const compressed = new Uint8Array(await new Response(stream).arrayBuffer());
-    let binary = "";
-    for (let i = 0; i < compressed.length; i += 0x8000) {
-      binary += String.fromCharCode(...compressed.subarray(i, i + 0x8000));
-    }
-    return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  }
-
-  static async deliver(targetUrl, payload, preopenedWindow) {
-    if (preopenedWindow && !preopenedWindow.closed && typeof CompressionStream !== "undefined") {
-      const token = await PayloadTransporter.compressToBase64Url(payload);
-      preopenedWindow.location.href = `${targetUrl}#d=${token}`;
-      return;
-    }
-    if (preopenedWindow && !preopenedWindow.closed) preopenedWindow.close();
-    await navigator.clipboard.writeText(JSON.stringify(payload));
-    alert(`클립보드에 복사 완료 (${payload.rows.length}명). 웹앱의 수동 가져오기 창에 붙여넣으세요.`);
-  }
-}
-
-export async function runExtractor(targetAppUrl) {
-  if (!location.hostname.includes("blablalink.com")) {
-    alert("블라블라링크(blablalink.com) 니케 도감 페이지에서 실행해 주세요.");
-    return;
-  }
-
-  // 1. Scrape cards while Blablalink tab is still active in foreground
-  const domCards = DomMetadataScraper.scrapeCards();
-  if (!domCards.length) {
-    alert("니케 카드가 감지되지 않았습니다.\n시프티패드 → 니케 도감(/shiftyspad/nikke-list) 화면에서 실행해 주세요.");
-    return;
-  }
-
-  // 2. Open window synchronously inside click gesture to bypass popup blockers
-  const win = window.open("", "_blank");
-  if (win) {
-    win.document.title = "NIKKE 오버로드 수집 중...";
-    win.document.body.innerHTML =
-      '<div style="background:rgb(15,17,26);color:rgb(229,231,235);font-family:sans-serif;min-height:100vh;display:flex;align-items:center;justify-content:center;margin:0"><p>블라블라링크에서 오버로드 데이터를 수집·압축하는 중입니다...</p></div>';
-  }
-
-  const headers = {
-    "Content-Type": "application/json",
-    "x-channel-type": "2",
-    "x-language": "ko",
-  };
-  const resolver = new IdentityResolver(headers);
-  const api = new BlablalinkApiClient(headers);
-
-  try {
-    const identity = await resolver.resolve();
-    if (!identity) {
-      if (win && !win.closed) win.close();
-      return;
-    }
-
-    const fetched = await api.fetchAllCharacterData(identity);
-    if (!fetched) {
-      if (win && !win.closed) win.close();
-      resolver.clearCache();
-      alert("니케 목록 조회 실패 (로그인 상태 및 시프티패드 공개 설정을 확인해 주세요)");
-      return;
-    }
-
-    const rows = OverloadAggregator.aggregate(fetched.details, fetched.effectMap, domCards);
-    await PayloadTransporter.deliver(targetAppUrl, { v: 2, ts: Date.now(), rows }, win);
-  } catch (err) {
-    if (win && !win.closed) win.close();
-    alert(`오류 발생: ${err?.message || err}`);
-  }
-}
+        return text.includes("LV.") && text.length < 60 &&
