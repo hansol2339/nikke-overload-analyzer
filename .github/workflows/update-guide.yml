@@ -1,0 +1,42 @@
+name: Update Recommended Overloads
+
+on:
+  schedule:
+    # 매주 목요일 04:00 KST (UTC 수요일 19:00)
+    - cron: "0 19 * * 3"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  crawl-guide:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install Playwright (ephemeral)
+        run: |
+          npm install --no-save playwright
+          npx playwright install chromium
+
+      - name: Crawl letsdoro guide
+        run: node scripts/crawl-letsdoro.mjs
+
+      - name: Commit and push if updated
+        run: |
+          if [ -z "$(git status --porcelain data/recommended-overloads.json)" ]; then
+            echo "No changes detected."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/recommended-overloads.json
+          git commit -m "chore(data): update recommended overloads from letsdoro"
+          git push
