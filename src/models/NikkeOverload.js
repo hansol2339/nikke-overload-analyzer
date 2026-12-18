@@ -9,6 +9,7 @@ import {
   TRACKED_LEVEL_STATS,
   FILTER_TYPES,
 } from "../config/constants.js";
+import { RecommendationService } from "../services/RecommendationService.js";
 
 /**
  * Represents an aggregated stat bucket (count, percentage sum, and tier levels).
@@ -71,6 +72,20 @@ export class NikkeOverloadRecord {
       this[`${key}C`] = Number(data[`${key}C`] ?? 0);
       this[`${key}V`] = Number(data[`${key}V`] ?? 0);
     }
+
+    this.refreshRecommendation();
+  }
+
+  /**
+   * Evaluates and caches recommended overload match stats on this record.
+   */
+  refreshRecommendation() {
+    const rec = RecommendationService.evaluate(this);
+    this.recText = rec.text;
+    this.recMatch = rec.matched;
+    this.recTotal = rec.total;
+    this.recMatchLabel = rec.label;
+    this.recDetail = rec.detail;
   }
 
   /**
@@ -155,6 +170,10 @@ export class NikkeOverloadRecord {
         return this.amC > 0;
       case FILTER_TYPES.HIGH_INVEST:
         return this.getTotalLines() >= 8;
+      case FILTER_TYPES.REC_COMPLETE:
+        return this.recMatch >= 0 && this.recMatch >= this.recTotal;
+      case FILTER_TYPES.REC_10PLUS:
+        return this.recMatch >= 10;
       case FILTER_TYPES.ALL:
       default:
         return true;
@@ -195,22 +214,22 @@ export class OverloadRoster {
     this.updatedAt = updatedAt;
   }
 
-  /**
-   * @returns {number}
-   */
   get size() {
     return this.records.length;
   }
 
-  /**
-   * @returns {boolean}
-   */
   isEmpty() {
     return this.records.length === 0;
   }
 
+  refreshRecommendations() {
+    for (const record of this.records) {
+      record.refreshRecommendation();
+    }
+  }
+
   /**
-   * Returns a filtered and sorted copy of records without mutating original order unexpectedly.
+   * Returns a filtered and sorted copy of records.
    * @param {{ query?: string, filterType?: string, sortKey?: string, ascending?: boolean }} options
    * @returns {NikkeOverloadRecord[]}
    */
@@ -244,10 +263,6 @@ export class OverloadRoster {
     };
   }
 
-  /**
-   * Serializes roster for storage or URL transfer.
-   * @returns {{ v: number, ts: number, rows: Record<string, any>[] }}
-   */
   toPayload() {
     return {
       v: 2,
@@ -257,7 +272,7 @@ export class OverloadRoster {
   }
 
   /**
-   * Comparator matching original tie-breaker rules.
+   * Comparator matching tie-breaker rules.
    * @param {NikkeOverloadRecord[]} list
    * @param {string} sortKey
    * @param {boolean} ascending
@@ -268,6 +283,13 @@ export class OverloadRoster {
     return [...list].sort((a, b) => {
       if (sortKey === "n") {
         return a.n.localeCompare(b.n, "ko") * dir;
+      }
+      if (sortKey === "recMatch") {
+        if (a.recMatch < 0 && b.recMatch < 0) return 0;
+        if (a.recMatch < 0) return 1;
+        if (b.recMatch < 0) return -1;
+        if (a.recMatch !== b.recMatch) return (a.recMatch - b.recMatch) * dir;
+        return (a.eaV - b.eaV) * dir;
       }
       if (sortKey === "elC") {
         if (a.elC !== b.elC) return (a.elC - b.elC) * dir;

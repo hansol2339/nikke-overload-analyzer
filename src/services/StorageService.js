@@ -6,18 +6,10 @@ import { STORAGE_KEYS, TABLE_COLUMNS } from "../config/constants.js";
 import { NikkeOverloadRecord, OverloadRoster } from "../models/NikkeOverload.js";
 
 export class StorageService {
-  /**
-   * Persists the roster into localStorage.
-   * @param {OverloadRoster} roster
-   */
   static save(roster) {
     localStorage.setItem(STORAGE_KEYS.ROSTER_DATA, JSON.stringify(roster.toPayload()));
   }
 
-  /**
-   * Loads the roster from localStorage (migrates legacy format if present).
-   * @returns {OverloadRoster | null}
-   */
   static load() {
     try {
       const raw = localStorage.getItem(STORAGE_KEYS.ROSTER_DATA);
@@ -45,9 +37,6 @@ export class StorageService {
     return null;
   }
 
-  /**
-   * Clears saved overload data from localStorage.
-   */
   static clear() {
     localStorage.removeItem(STORAGE_KEYS.ROSTER_DATA);
     localStorage.removeItem(STORAGE_KEYS.LEGACY_ROWS);
@@ -55,11 +44,6 @@ export class StorageService {
 }
 
 export class CsvExporter {
-  /**
-   * Exports sorted/filtered Nikke records as a UTF-8 BOM CSV file for Excel.
-   * @param {NikkeOverloadRecord[]} records
-   * @param {string} [filename]
-   */
   static download(records, filename = CsvExporter._defaultFilename()) {
     if (!records || records.length === 0) {
       throw new Error("내보낼 데이터가 없습니다.");
@@ -68,7 +52,9 @@ export class CsvExporter {
     const header = TABLE_COLUMNS.map((col) => CsvExporter._escape(col.label)).join(",");
     const body = records
       .map((record) =>
-        TABLE_COLUMNS.map((col) => CsvExporter._escape(record[col.key] ?? "")).join(",")
+        TABLE_COLUMNS.map((col) =>
+          CsvExporter._escape(record[col.csvKey || col.key] ?? "")
+        ).join(",")
       )
       .join("\n");
 
@@ -85,10 +71,6 @@ export class CsvExporter {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  /**
-   * @param {unknown} value
-   * @returns {string}
-   */
   static _escape(value) {
     const str = String(value);
     if (/[",\n\r]/.test(str)) {
@@ -97,9 +79,6 @@ export class CsvExporter {
     return str;
   }
 
-  /**
-   * @returns {string}
-   */
   static _defaultFilename() {
     const now = new Date();
     const y = now.getFullYear();

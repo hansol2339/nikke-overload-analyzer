@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NIKKE Overload Analyzer</title>
-  <meta name="description" content="블라블라링크 데이터 기반 승리의 여신: 니케 오버로드 장비 분석 및 공유 웹앱 (Zero-Backend GitHub Pages)" />
+  <meta name="description" content="블라블라링크 데이터 기반 승리의 여신: 니케 오버로드 장비 분석 및 추천 매칭 웹앱 (Zero-Backend GitHub Pages)" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
   <link rel="stylesheet" href="./css/style.css" />
@@ -23,7 +23,7 @@
             <h1 class="text-lg font-bold text-white tracking-tight">NIKKE Overload Analyzer</h1>
             <span id="lastUpdatedBadge" class="hidden text-[11px] font-medium text-emerald-300 px-2 py-0.5 bg-emerald-950/60 border border-emerald-800/70 rounded-full"></span>
           </div>
-          <p class="text-xs text-gray-400">Blablalink 북마크릿 자동 연동 · URL 해시 공유 · Zero-Backend</p>
+          <p class="text-xs text-gray-400">Blablalink 북마크릿 자동 연동 · 추천 오버로드 매칭 · URL 해시 공유</p>
         </div>
       </div>
 
@@ -75,7 +75,7 @@
             원클릭 북마크릿 연동 (유저 ID 자동 감지)
           </h2>
           <p class="text-xs text-gray-400 mt-1">
-            아래 버튼을 북마크 바로 끌어다 놓은 뒤, 로그인된 <a href="https://www.blablalink.com/" target="_blank" rel="noopener noreferrer" class="text-indigo-400 hover:underline">Blablalink 니케 도감</a>에서 클릭하면 새 탭으로 자동 전송됩니다.
+            아래 버튼을 북마크 바로 끌어다 놓은 뒤, 로그인된 <a href="https://www.blablalink.com/" target="_blank" rel="noopener noreferrer" class="text-indigo-400 hover:underline">Blablalink 시프티패드 → 니케 도감(/shiftyspad/nikke-list)</a>에서 클릭하면 새 탭으로 자동 전송됩니다.
           </p>
         </div>
         <button id="btnCloseImport" class="text-gray-400 hover:text-white hidden" aria-label="닫기">
@@ -138,6 +138,8 @@
         </div>
         <select id="filterOption" class="bg-gray-950 border border-gray-800 rounded-lg py-1.5 px-3 text-sm text-gray-300 focus:outline-none focus:border-indigo-500">
           <option value="all">전체 보기</option>
+          <option value="rec_complete">추천 12줄 완성</option>
+          <option value="rec_10plus">추천 10줄 이상</option>
           <option value="has_ea">우월 + 공격 동시 보유</option>
           <option value="has_el">우월코드 보유</option>
           <option value="has_at">공격력 보유</option>
@@ -163,8 +165,9 @@
     </section>
   </main>
 
-  <footer class="border-t border-gray-800 bg-[#0b0d14] px-5 py-4 text-center text-xs text-gray-500">
+  <footer class="border-t border-gray-800 bg-[#0b0d14] px-5 py-4 text-center text-xs text-gray-500 space-y-1">
     <p>비공식 오픈소스 분석 도구입니다. 모든 데이터는 사용자 브라우저(localStorage)와 URL 해시 내에서만 처리되며 외부 서버로 전송되지 않습니다.</p>
+    <p>추천 오버로드 출처: <a href="https://letsdoro.com/guide" target="_blank" rel="noopener noreferrer" class="text-cyan-400 hover:underline">letsdoro.com/guide</a></p>
   </footer>
 
   <!-- Toast Container -->

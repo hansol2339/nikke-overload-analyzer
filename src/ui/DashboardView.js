@@ -4,21 +4,11 @@
 
 import { TABLE_COLUMNS } from "../config/constants.js";
 
-/**
- * Non-blocking toast notification component.
- */
 export class ToastNotifier {
-  /**
-   * @param {HTMLElement} containerEl
-   */
   constructor(containerEl) {
     this.container = containerEl;
   }
 
-  /**
-   * @param {string} message
-   * @param {"info" | "success" | "error"} [type]
-   */
   show(message, type = "info") {
     const palette = {
       info: "bg-slate-800 border-slate-700 text-slate-100",
@@ -38,9 +28,6 @@ export class ToastNotifier {
   }
 }
 
-/**
- * Renders top-level KPI summary cards and last-updated badge.
- */
 export class StatsSummaryView {
   constructor() {
     this.section = document.getElementById("statsSection");
@@ -51,11 +38,6 @@ export class StatsSummaryView {
     this.elUpdatedAt = document.getElementById("lastUpdatedBadge");
   }
 
-  /**
-   * @param {{ nikkeCount: number, totalLines: number, elCount: number, atCount: number }} summary
-   * @param {number | null} updatedAt
-   * @param {boolean} hasData
-   */
   render(summary, updatedAt, hasData) {
     if (!hasData) {
       this.section.classList.add("hidden");
@@ -82,13 +64,7 @@ export class StatsSummaryView {
   }
 }
 
-/**
- * Renders the sortable, sticky-column Overload data table.
- */
 export class OverloadTableView {
-  /**
-   * @param {{ onSort: (key: string) => void }} callbacks
-   */
   constructor({ onSort }) {
     this.theadRow = document.getElementById("tableHeadRow");
     this.tbody = document.getElementById("tableBody");
@@ -101,6 +77,7 @@ export class OverloadTableView {
   _renderHeader() {
     const groupTextClass = {
       base: "text-gray-300",
+      rec: "text-cyan-400",
       ea: "text-purple-400",
       el: "text-rose-400",
       at: "text-amber-400",
@@ -111,7 +88,9 @@ export class OverloadTableView {
     this.theadRow.innerHTML = TABLE_COLUMNS.map((col) => {
       const sticky = col.sticky
         ? "sticky left-0 z-20 bg-[#191e2b] text-left min-w-[130px] px-4"
-        : "text-center px-2.5";
+        : col.key === "recText"
+          ? "text-left px-3"
+          : "text-center px-2.5";
       const border = col.borderRight ? "border-r border-gray-800" : "";
       const color = groupTextClass[col.group] || "text-gray-400";
       return `<th data-k="${col.key}" class="py-3.5 ${sticky} ${border} ${color} cursor-pointer select-none hover:bg-gray-800/70 transition-colors whitespace-nowrap">${col.label} <span class="sort-icon opacity-40">↕</span></th>`;
@@ -122,10 +101,6 @@ export class OverloadTableView {
     });
   }
 
-  /**
-   * @param {import("../models/NikkeOverload.js").NikkeOverloadRecord[]} records
-   * @param {{ sortKey: string, ascending: boolean, hasRoster: boolean }} state
-   */
   render(records, { sortKey, ascending, hasRoster }) {
     this._updateSortIndicators(sortKey, ascending);
 
@@ -152,10 +127,6 @@ export class OverloadTableView {
     this.tbody.innerHTML = records.map((row) => this._renderRow(row)).join("");
   }
 
-  /**
-   * @param {string} sortKey
-   * @param {boolean} ascending
-   */
   _updateSortIndicators(sortKey, ascending) {
     const colMeta = TABLE_COLUMNS.find((c) => c.key === sortKey);
     if (this.sortStatusEl && colMeta) {
@@ -177,10 +148,6 @@ export class OverloadTableView {
     });
   }
 
-  /**
-   * @param {import("../models/NikkeOverload.js").NikkeOverloadRecord} record
-   * @returns {string}
-   */
   _renderRow(record) {
     const groupCellClass = {
       ea: "text-purple-300 bg-purple-950/20",
@@ -200,6 +167,38 @@ export class OverloadTableView {
       if (col.key === "lv") {
         const lvColor = rawVal > 1 ? "text-emerald-400 font-medium" : "text-gray-500";
         return `<td class="py-2.5 px-2.5 text-center ${lvColor} ${border}">${rawVal}</td>`;
+      }
+      if (col.key === "recText") {
+        if (!rawVal || rawVal === "-") {
+          return `<td class="py-2.5 px-3 text-center text-gray-600 bg-cyan-950/10 whitespace-nowrap">-</td>`;
+        }
+        const chips = rawVal
+          .split("·")
+          .map((part) => {
+            const txt = this._escapeHtml(part.trim());
+            const isFlex = txt.includes("중");
+            const tone = isFlex
+              ? "bg-slate-800/90 text-slate-300 border-slate-700"
+              : "bg-cyan-950/60 text-cyan-200 border-cyan-800/70";
+            return `<span class="inline-block px-1.5 py-0.5 rounded border text-[11px] leading-tight ${tone}">${txt}</span>`;
+          })
+          .join(" ");
+        return `<td class="py-2 px-3 text-left bg-cyan-950/10 whitespace-nowrap">${chips}</td>`;
+      }
+      if (col.key === "recMatch") {
+        if (record.recMatch < 0) {
+          return `<td class="py-2.5 px-2.5 text-center text-gray-600 bg-cyan-950/10 ${border}">-</td>`;
+        }
+        const ratio = record.recTotal > 0 ? record.recMatch / record.recTotal : 0;
+        let badgeStyle = "text-gray-300 bg-gray-800/80 border-gray-700";
+        if (record.recMatch >= record.recTotal) {
+          badgeStyle = "text-emerald-200 bg-emerald-950/80 border-emerald-600";
+        } else if (ratio >= 0.8) {
+          badgeStyle = "text-cyan-200 bg-cyan-950/80 border-cyan-700";
+        } else if (ratio >= 0.6) {
+          badgeStyle = "text-amber-200 bg-amber-950/80 border-amber-700";
+        }
+        return `<td class="py-2.5 px-2.5 text-center bg-cyan-950/10 whitespace-nowrap ${border}" title="${this._escapeHtml(record.recDetail)}"><span class="inline-block px-2 py-0.5 rounded-md border font-bold text-[11px] ${badgeStyle}">${this._escapeHtml(record.recMatchLabel)}</span></td>`;
       }
 
       let display = "-";
@@ -222,10 +221,6 @@ export class OverloadTableView {
     return `<tr class="hover:bg-gray-800/40 transition-colors border-b border-gray-800/50">${cells}</tr>`;
   }
 
-  /**
-   * @param {unknown} str
-   * @returns {string}
-   */
   _escapeHtml(str) {
     return String(str)
       .replace(/&/g, "&amp;")
@@ -235,13 +230,7 @@ export class OverloadTableView {
   }
 }
 
-/**
- * Manages the Bookmarklet & Manual JSON Import collapsible panel.
- */
 export class ImportModalView {
-  /**
-   * @param {{ onImportJson: (text: string) => void, onLoadDemo: () => void, onCopyBookmarklet: () => void }} callbacks
-   */
   constructor({ onImportJson, onLoadDemo, onCopyBookmarklet }) {
     this.panel = document.getElementById("importPanel");
     this.closeBtn = document.getElementById("btnCloseImport");
@@ -268,10 +257,6 @@ export class ImportModalView {
     });
   }
 
-  /**
-   * Injects the generated bookmarklet URI into both the drag link and readonly copy input.
-   * @param {string} uri
-   */
   setBookmarkletUri(uri) {
     this.dragLink.href = uri;
     this.codeInput.value = uri;

@@ -32,15 +32,12 @@ export class BookmarkletFactory {
       String.raw`(async()=>{`,
       `const APP=${safeTarget},CK="__nk_overload_identity__",H={"Content-Type":"application/json","x-channel-type":"2","x-language":"ko"};`,
       String.raw`if(!location.hostname.includes('blablalink.com')){alert('블라블라링크(blablalink.com) 니케 도감 페이지에서 실행해 주세요.');return;}`,
-      // 1) 블라블라링크 탭이 포그라운드일 때 카드 DOM을 먼저 수집
       String.raw`const dc=[...document.querySelectorAll('div')].filter(e=>{const t=e.innerText||'',w=e.getBoundingClientRect().width;return t.includes('LV.')&&t.length<60&&e.querySelector('img')&&w>60&&w<250;}).map(e=>{const l=e.innerText.split('\n').map(s=>s.trim()).filter(Boolean),m=e.innerText.match(/LV\.\s*(\d+)/);return{n:l.at(-1),lv:m?+m[1]:1};}).filter((v,i,a)=>v.n&&a.findIndex(x=>x.n===v.n)===i);`,
       String.raw`if(!dc.length){alert('니케 카드가 감지되지 않았습니다.\n시프티패드 → 니케 도감(/shiftyspad/nikke-list) 화면에서 실행해 주세요.');return;}`,
-      // 2) 팝업 차단 우회용 빈 탭 선실행 (리터럴 '#' 미사용)
       String.raw`const win=window.open('','_blank');`,
       String.raw`if(win){win.document.title='NIKKE 오버로드 수집 중...';win.document.body.innerHTML='<div style="background:rgb(15,17,26);color:rgb(229,231,235);font-family:sans-serif;min-height:100vh;display:flex;align-items:center;justify-content:center;margin:0"><p>블라블라링크에서 오버로드 데이터를 수집·압축하는 중입니다...</p></div>';}`,
       String.raw`const closeWin=()=>{try{if(win&&!win.closed)win.close();}catch(_){}};`,
       String.raw`const P=(u,b)=>fetch('https://api.blablalink.com/api/game/proxy/Game/'+u,{method:'POST',headers:H,credentials:'include',body:JSON.stringify(b)}).then(r=>r.json());`,
-      // 3) Base64 openid ("29080-2948888945710782406") 및 순수 숫자 ID 파서
       String.raw`const parseId=raw=>{if(!raw)return null;const s=decodeURIComponent(String(raw)).trim();if(/^\d{8,}$/.test(s))return s;try{const b=s.replace(/-/g,'+').replace(/_/g,'/');const dec=atob(b.padEnd(b.length+((4-(b.length%4))%4),'='));const m=dec.match(/(\d{8,})$/);if(m)return m[1];}catch(_){}return null;};`,
       String.raw`const deepId=(o,seen=new Set())=>{const out={o:null,a:null};const walk=x=>{if(!x||typeof x!=='object'||seen.has(x))return;seen.add(x);if(Array.isArray(x)){x.forEach(walk);return;}for(const[k,v]of Object.entries(x)){const lk=k.toLowerCase();if(!out.o&&(lk==='intl_open_id'||lk==='openid'||lk==='open_id'||lk==='game_openid')){const pid=parseId(v);if(pid)out.o=pid;}if(!out.a&&(lk==='nikke_area_id'||lk==='area_id'||lk==='game_area_id')&&/^\d{1,4}$/.test(String(v||'')))out.a=+v;if(v&&typeof v==='object')walk(v);}};walk(o);return out;};`,
       String.raw`const resolveId=async()=>{`,

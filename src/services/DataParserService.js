@@ -7,10 +7,6 @@ import { NikkeOverloadRecord, OverloadRoster } from "../models/NikkeOverload.js"
 export class DataParserService {
   /**
    * Accepts either a JSON string or an already-parsed object and normalizes it into an OverloadRoster.
-   * Supported formats:
-   *  1. Pre-aggregated payload: { v, ts, rows: [...] } or raw Array of rows
-   *  2. Raw Blablalink payload: { ds: [...], em: {...}, dc?: [...] }
-   *
    * @param {string | object} input
    * @returns {OverloadRoster}
    */
@@ -37,10 +33,6 @@ export class DataParserService {
     );
   }
 
-  /**
-   * @param {string} rawText
-   * @returns {any}
-   */
   static _parseJson(rawText) {
     const trimmed = rawText.trim();
     if (!trimmed) {
@@ -53,11 +45,6 @@ export class DataParserService {
     }
   }
 
-  /**
-   * @param {Record<string, any>[]} rows
-   * @param {number} timestamp
-   * @returns {OverloadRoster}
-   */
   static _fromCompactRows(rows, timestamp) {
     const records = rows
       .filter((row) => row && typeof row === "object" && row.n)
@@ -65,10 +52,6 @@ export class DataParserService {
     return new OverloadRoster(records, timestamp);
   }
 
-  /**
-   * @param {{ ds: any[], em: Record<string, any>, dc?: any[], ts?: number }} raw
-   * @returns {OverloadRoster}
-   */
   static _fromRawBlablalink(raw) {
     const { ds, em, dc = [], ts } = raw;
     const sortedByCombat = [...ds].sort((a, b) => (b.combat || 0) - (a.combat || 0));

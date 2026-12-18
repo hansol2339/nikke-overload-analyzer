@@ -6,6 +6,7 @@ import { BLABLALINK_CONFIG, DEMO_SAMPLE_ROWS, FILTER_TYPES } from "./config/cons
 import { OverloadRoster } from "./models/NikkeOverload.js";
 import { CodecService } from "./services/CodecService.js";
 import { DataParserService } from "./services/DataParserService.js";
+import { RecommendationService } from "./services/RecommendationService.js";
 import { StorageService, CsvExporter } from "./services/StorageService.js";
 import { BookmarkletFactory } from "./services/BookmarkletFactory.js";
 import {
@@ -44,12 +45,14 @@ export class NikkeOverloadApp {
   }
 
   /**
-   * Initializes application state: URL hash -> localStorage -> empty/import panel.
+   * Initializes application state: Recommendation JSON -> URL hash -> localStorage.
    */
   async init() {
     if (window.lucide) {
       window.lucide.createIcons();
     }
+
+    await RecommendationService.load();
 
     const loadedFromHash = await this._tryLoadFromHash();
     if (!loadedFromHash) {
@@ -94,9 +97,6 @@ export class NikkeOverloadApp {
     });
   }
 
-  /**
-   * Secondary receiver supporting cross-window postMessage handshakes from Blablalink.
-   */
   _bindPostMessageReceiver() {
     window.addEventListener("message", (event) => {
       if (!BLABLALINK_CONFIG.ALLOWED_ORIGINS.includes(event.origin)) return;
@@ -104,6 +104,7 @@ export class NikkeOverloadApp {
 
       try {
         this._applyRoster(DataParserService.parse(event.data.payload));
+        this.render();
         this.toast.show(`블라블라링크에서 ${this.roster.size}명 데이터를 수신했습니다.`, "success");
       } catch (err) {
         this.toast.show(`수신 데이터 처리 오류: ${err.message}`, "error");
@@ -119,10 +120,6 @@ export class NikkeOverloadApp {
     }
   }
 
-  /**
-   * Attempts to hydrate roster from a compressed `#d=...` URL hash.
-   * @returns {Promise<boolean>}
-   */
   async _tryLoadFromHash() {
     const token = CodecService.extractHashToken(window.location.hash);
     if (!token) return false;
@@ -140,9 +137,6 @@ export class NikkeOverloadApp {
     }
   }
 
-  /**
-   * @param {OverloadRoster} roster
-   */
   _applyRoster(roster) {
     this.roster = roster;
     StorageService.save(roster);
@@ -150,9 +144,6 @@ export class NikkeOverloadApp {
     this.importView.hide();
   }
 
-  /**
-   * @param {string} rawText
-   */
   handleManualImport(rawText) {
     try {
       const roster = DataParserService.parse(rawText);
@@ -221,9 +212,6 @@ export class NikkeOverloadApp {
     this.toast.show("로컬 데이터가 초기화되었습니다.", "info");
   }
 
-  /**
-   * @param {string} key
-   */
   handleSort(key) {
     if (this.state.sortKey === key) {
       this.state.ascending = !this.state.ascending;

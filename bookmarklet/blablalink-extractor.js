@@ -1,16 +1,11 @@
 /**
  * @fileoverview Developer-readable OOP source of the Blablalink Overload Extractor bookmarklet.
  *
- * Notice:
- * - Zero hardcoded user IDs (`intl_open_id` / `nikke_area_id`).
- * - Resolves identity dynamically via Chain of Responsibility:
- *   1) URL query/hash -> 2) Blablalink profile API -> 3) document.cookie
- *   4) localStorage/sessionStorage scan -> 5) local cache -> 6) interactive fallback prompt.
- * - Uses synchronous `window.open` prior to async fetches to bypass browser popup blockers.
- * - Compresses aggregated rows with native `CompressionStream("deflate-raw")` into `#d=...`.
- *
- * The minified bookmarklet served by the web app is dynamically built in:
- *   `src/services/BookmarkletFactory.js`
+ * Improvements in v2:
+ * - Scrapes DOM cards BEFORE opening a new tab (prevents background-tab layout issues).
+ * - Validates `/shiftyspad/nikke-list` card presence before starting API calls.
+ * - Supports Base64-encoded `openid` URL parameters (e.g. `29080-<intl_open_id>`).
+ * - Zero hardcoded user IDs or cookies.
  */
 
 class IdentityResolver {
@@ -21,48 +16,51 @@ class IdentityResolver {
     this.headers = headers;
   }
 
-  /**
-   * Resolves { intl_open_id, nikke_area_id } without hardcoded account credentials.
-   * @returns {Promise<{ intl_open_id: string, nikke_area_id: number } | null>}
-   */
+  static parseId(raw) {
+    if (!raw) return null;
+    const str = decodeURIComponent(String(raw)).trim();
+    if (/^\d{8,}$/.test(str)) return str;
+    try {
+      const b64 = str.replace(/-/g, "+").replace(/_/g, "/");
+      const decoded = atob(b64.padEnd(b64.length + ((4 - (b64.length % 4)) % 4), "="));
+      const match = decoded.match(/(\d{8,})$/);
+      if (match) return match[1];
+    } catch (_) {}
+    return null;
+  }
+
   async resolve() {
     let openId = null;
     let areaId = null;
 
-    // 1. URL Query / Hash parameters
     const fromUrl = this._fromUrl();
     openId = fromUrl.openId;
     areaId = fromUrl.areaId;
 
-    // 2. Blablalink logged-in user endpoints
     if (!openId) {
       const fromApi = await this._fromUserEndpoints();
       openId = fromApi.openId || openId;
       areaId = areaId || fromApi.areaId;
     }
 
-    // 3. document.cookie
     if (!openId) {
       const fromCookie = this._fromCookies();
       openId = fromCookie.openId || openId;
       areaId = areaId || fromCookie.areaId;
     }
 
-    // 4. localStorage / sessionStorage recursive scan
     if (!openId) {
       const fromStorage = this._fromWebStorage();
       openId = fromStorage.openId || openId;
       areaId = areaId || fromStorage.areaId;
     }
 
-    // 5. Previously cached manual entry
     if (!openId) {
       const fromCache = this._fromCache();
       openId = fromCache.openId || openId;
       areaId = areaId || fromCache.areaId;
     }
 
-    // 6. Interactive prompt fallback (accepts full Blablalink profile URL or numeric ID)
     if (!openId) {
       const fromPrompt = this._fromPrompt();
       if (!fromPrompt) return null;
@@ -96,9 +94,9 @@ class IdentityResolver {
 
     let openId = null;
     for (const key of ["intl_open_id", "openid", "open_id", "uid"]) {
-      const v = qs.get(key) || hq?.get(key);
-      if (v && /^\d{8,}$/.test(v.trim())) {
-        openId = v.trim();
+      const pid = IdentityResolver.parseId(qs.get(key) || hq?.get(key));
+      if (pid) {
+        openId = pid;
         break;
       }
     }
@@ -130,9 +128,7 @@ class IdentityResolver {
   _fromCookies() {
     const mOpen = document.cookie.match(/(?:^|;\s*)(?:game_openid|intl_open_id|openid)=([^;]+)/i);
     const mArea = document.cookie.match(/(?:^|;\s*)(?:nikke_area_id|game_area_id|area_id)=(\d+)/i);
-    const openId = mOpen && /^\d{8,}$/.test(decodeURIComponent(mOpen[1]))
-      ? decodeURIComponent(mOpen[1])
-      : null;
+    const openId = mOpen ? IdentityResolver.parseId(mOpen[1]) : null;
     const areaId = mArea ? Number(mArea[1]) : null;
     return { openId, areaId };
   }
@@ -178,13 +174,14 @@ class IdentityResolver {
       "유저 ID를 자동 감지하지 못했습니다.\n블라블라링크 프로필 URL 또는 숫자 ID(intl_open_id)를 입력하세요:"
     );
     if (!input) return null;
-    const mOpen = input.match(/(?:intl_open_id|openid|open_id)=(\d+)/i) || input.match(/(\d{10,})/);
-    if (!mOpen) {
+    const mParam = input.match(/(?:intl_open_id|openid|open_id)=([^&\s]+)/i);
+    const openId = IdentityResolver.parseId(mParam ? mParam[1] : input) || input.match(/(\d{10,})/)?.[1] || null;
+    if (!openId) {
       alert("올바른 프로필 URL 또는 숫자 ID를 찾을 수 없습니다.");
       return null;
     }
     const mArea = input.match(/(?:nikke_area_id|area_id)=(\d+)/i);
-    return { openId: mOpen[1], areaId: mArea ? Number(mArea[1]) : null };
+    return { openId, areaId: mArea ? Number(mArea[1]) : null };
   }
 
   _deepFind(obj, visited = new Set()) {
@@ -198,8 +195,9 @@ class IdentityResolver {
       }
       for (const [k, v] of Object.entries(node)) {
         const lk = k.toLowerCase();
-        if (!result.openId && ["intl_open_id", "openid", "open_id", "game_openid"].includes(lk) && /^\d{8,}$/.test(String(v || ""))) {
-          result.openId = String(v);
+        if (!result.openId && ["intl_open_id", "openid", "open_id", "game_openid"].includes(lk)) {
+          const pid = IdentityResolver.parseId(v);
+          if (pid) result.openId = pid;
         }
         if (!result.areaId && ["nikke_area_id", "area_id", "game_area_id"].includes(lk) && /^\d{1,4}$/.test(String(v || ""))) {
           result.areaId = Number(v);
@@ -276,7 +274,7 @@ class DomMetadataScraper {
       .filter((el) => {
         const text = el.innerText || "";
         const width = el.getBoundingClientRect().width;
-        return text.includes("LV.") && text.length < 45 && el.querySelector("img") && width > 60 && width < 250;
+        return text.includes("LV.") && text.length < 60 && el.querySelector("img") && width > 60 && width < 250;
       })
       .map((el) => {
         const lines = el.innerText.split("\n").map((s) => s.trim()).filter(Boolean);
@@ -390,12 +388,19 @@ export async function runExtractor(targetAppUrl) {
     return;
   }
 
-  // Open window synchronously inside click gesture to avoid popup blocking
+  // 1. Scrape cards while Blablalink tab is still active in foreground
+  const domCards = DomMetadataScraper.scrapeCards();
+  if (!domCards.length) {
+    alert("니케 카드가 감지되지 않았습니다.\n시프티패드 → 니케 도감(/shiftyspad/nikke-list) 화면에서 실행해 주세요.");
+    return;
+  }
+
+  // 2. Open window synchronously inside click gesture to bypass popup blockers
   const win = window.open("", "_blank");
   if (win) {
     win.document.title = "NIKKE 오버로드 수집 중...";
     win.document.body.innerHTML =
-      '<div style="background:#0f111a;color:#e5e7eb;font-family:sans-serif;min-height:100vh;display:flex;align-items:center;justify-content:center;margin:0"><p>블라블라링크에서 오버로드 데이터를 수집·압축하는 중입니다...</p></div>';
+      '<div style="background:rgb(15,17,26);color:rgb(229,231,235);font-family:sans-serif;min-height:100vh;display:flex;align-items:center;justify-content:center;margin:0"><p>블라블라링크에서 오버로드 데이터를 수집·압축하는 중입니다...</p></div>';
   }
 
   const headers = {
@@ -417,11 +422,10 @@ export async function runExtractor(targetAppUrl) {
     if (!fetched) {
       if (win && !win.closed) win.close();
       resolver.clearCache();
-      alert("니케 목록 조회 실패 (로그인 상태 및 니케 도감 페이지를 확인해 주세요)");
+      alert("니케 목록 조회 실패 (로그인 상태 및 시프티패드 공개 설정을 확인해 주세요)");
       return;
     }
 
-    const domCards = DomMetadataScraper.scrapeCards();
     const rows = OverloadAggregator.aggregate(fetched.details, fetched.effectMap, domCards);
     await PayloadTransporter.deliver(targetAppUrl, { v: 2, ts: Date.now(), rows }, win);
   } catch (err) {
