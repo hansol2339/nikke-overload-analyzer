@@ -6,6 +6,7 @@ export const BLABLALINK_CONFIG = Object.freeze({
   API_BASE: "https://api.blablalink.com/api/game/proxy/Game/",
   USER_INFO_ENDPOINTS: [
     "https://api.blablalink.com/api/ugc/direct/standalonesite/User/GetUserGamePlayerInfo",
+    "https://api.blablalink.com/api/game/proxy/Game/GetUserGamePlayerInfo",
     "https://api.blablalink.com/api/game/proxy/Game/GetUserProfile",
   ],
   ALLOWED_ORIGINS: [

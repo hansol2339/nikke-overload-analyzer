@@ -105,6 +105,7 @@ export class NikkeOverloadApp {
         this._applyRoster(DataParserService.parse(event.data.payload));
         this.render();
         this.toast.show(`블라블라링크에서 ${this.roster.size}명 데이터를 수신했습니다.`, "success");
+        this._warnIfDomMismatch();
       } catch (err) {
         this.toast.show(`수신 데이터 처리 오류: ${err.message}`, "error");
       }
@@ -113,9 +114,11 @@ export class NikkeOverloadApp {
 
   _notifyOpenerReady() {
     if (window.opener) {
-      try {
-        window.opener.postMessage({ type: "NIKKE_APP_READY" }, "*");
-      } catch (_) {}
+      for (const origin of BLABLALINK_CONFIG.ALLOWED_ORIGINS) {
+        try {
+          window.opener.postMessage({ type: "NIKKE_APP_READY" }, origin);
+        } catch (_) {}
+      }
     }
   }
 
@@ -128,11 +131,22 @@ export class NikkeOverloadApp {
       const roster = DataParserService.parse(payload);
       this._applyRoster(roster);
       this.toast.show(`URL 데이터 로드 완료 (${roster.size}명)`, "success");
+      this._warnIfDomMismatch();
       return true;
     } catch (err) {
       console.error("URL 해시 데이터 복원 실패:", err);
       this.toast.show("공유/전달 URL 데이터가 손상되었거나 지원되지 않는 형식입니다.", "error");
       return false;
+    }
+  }
+
+  _warnIfDomMismatch() {
+    const meta = this.roster.meta;
+    if (meta?.domMismatch) {
+      this.toast.show(
+        `화면 카드(${meta.domCount}명)와 API 니케 수(${meta.apiCount}명)가 다릅니다. 도감 필터/정렬을 기본값(전투력 내림차순)으로 두고 다시 실행해 주세요.`,
+        "info"
+      );
     }
   }
 
@@ -153,6 +167,7 @@ export class NikkeOverloadApp {
       this._applyRoster(roster);
       this.render();
       this.toast.show(`${roster.size}명의 오버로드 데이터를 저장했습니다.`, "success");
+      this._warnIfDomMismatch();
     } catch (err) {
       this.toast.show(err.message, "error");
     }
@@ -222,7 +237,12 @@ export class NikkeOverloadApp {
     this.btnExportCsv.disabled = !hasRoster;
     this.btnClearData.disabled = !hasRoster;
 
-    this.statsView.render(this.roster.getSummary(visibleRecords), this.roster.updatedAt, hasRoster);
+    this.statsView.render(
+      this.roster.getSummary(visibleRecords),
+      this.roster.updatedAt,
+      hasRoster,
+      this.roster.meta
+    );
     this.tableView.render(visibleRecords, {
       sortKey: this.state.sortKey,
       ascending: this.state.ascending,

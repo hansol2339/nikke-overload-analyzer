@@ -17,11 +17,15 @@ export class DataParserService {
     }
 
     if (Array.isArray(data)) {
-      return DataParserService._fromCompactRows(data, Date.now());
+      return DataParserService._fromCompactRows(data, Date.now(), null);
     }
 
     if (Array.isArray(data.rows)) {
-      return DataParserService._fromCompactRows(data.rows, Number(data.ts) || Date.now());
+      return DataParserService._fromCompactRows(
+        data.rows,
+        Number(data.ts) || Date.now(),
+        data.meta || null
+      );
     }
 
     if (Array.isArray(data.ds) && data.em && typeof data.em === "object") {
@@ -45,15 +49,15 @@ export class DataParserService {
     }
   }
 
-  static _fromCompactRows(rows, timestamp) {
+  static _fromCompactRows(rows, timestamp, meta) {
     const records = rows
       .filter((row) => row && typeof row === "object" && row.n)
       .map((row) => NikkeOverloadRecord.fromCompactRow(row));
-    return new OverloadRoster(records, timestamp);
+    return new OverloadRoster(records, timestamp, meta);
   }
 
   static _fromRawBlablalink(raw) {
-    const { ds, em, dc = [], ts } = raw;
+    const { ds, em, dc = [], ts, meta = null } = raw;
     const sortedByCombat = [...ds].sort((a, b) => (b.combat || 0) - (a.combat || 0));
     const metaByCode = {};
 
@@ -66,11 +70,22 @@ export class DataParserService {
 
     const records = [];
     for (const detail of ds) {
-      const meta = metaByCode[detail.name_code];
-      const record = NikkeOverloadRecord.fromRawCharacter(detail, em, meta);
+      const charMeta = metaByCode[detail.name_code];
+      const record = NikkeOverloadRecord.fromRawCharacter(detail, em, charMeta);
       if (record) records.push(record);
     }
 
-    return new OverloadRoster(records, Number(ts) || Date.now());
+    const mergedMeta = {
+      ...(meta && typeof meta === "object" ? meta : {}),
+      ...(dc.length > 0 && dc.length !== ds.length
+        ? { domMismatch: true, domCount: dc.length, apiCount: ds.length }
+        : {}),
+    };
+
+    return new OverloadRoster(
+      records,
+      Number(ts) || Date.now(),
+      Object.keys(mergedMeta).length > 0 ? mergedMeta : null
+    );
   }
 }

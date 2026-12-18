@@ -38,7 +38,7 @@ export class StatsSummaryView {
     this.elUpdatedAt = document.getElementById("lastUpdatedBadge");
   }
 
-  render(summary, updatedAt, hasData) {
+  render(summary, updatedAt, hasData, meta = null) {
     if (!hasData) {
       this.section.classList.add("hidden");
       if (this.elUpdatedAt) this.elUpdatedAt.classList.add("hidden");
@@ -58,7 +58,8 @@ export class StatsSummaryView {
         hour: "2-digit",
         minute: "2-digit",
       });
-      this.elUpdatedAt.textContent = `동기화: ${formatted}`;
+      const idSuffix = meta?.openId ? ` · ID …${String(meta.openId).slice(-4)}` : "";
+      this.elUpdatedAt.textContent = `동기화: ${formatted}${idSuffix}`;
       this.elUpdatedAt.classList.remove("hidden");
     }
   }
@@ -226,7 +227,7 @@ export class OverloadTableView {
         }
         const ratio = record.recTotal > 0 ? record.recMatch / record.recTotal : 0;
         let badgeStyle = "text-gray-300 bg-gray-800/80 border-gray-700";
-        if (record.recMatch >= record.recTotal) {
+        if (record.recTotal > 0 && record.recMatch >= record.recTotal) {
           badgeStyle = "text-emerald-200 bg-emerald-950/80 border-emerald-600";
         } else if (ratio >= 0.8) {
           badgeStyle = "text-cyan-200 bg-cyan-950/80 border-cyan-700";
@@ -261,7 +262,8 @@ export class OverloadTableView {
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
   }
 }
 

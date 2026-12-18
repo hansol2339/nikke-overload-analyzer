@@ -7,7 +7,13 @@ import { NikkeOverloadRecord, OverloadRoster } from "../models/NikkeOverload.js"
 
 export class StorageService {
   static save(roster) {
-    localStorage.setItem(STORAGE_KEYS.ROSTER_DATA, JSON.stringify(roster.toPayload()));
+    try {
+      localStorage.setItem(STORAGE_KEYS.ROSTER_DATA, JSON.stringify(roster.toPayload()));
+      return true;
+    } catch (err) {
+      console.warn("로컬 스토리지 저장 실패:", err);
+      return false;
+    }
   }
 
   static load() {
@@ -17,7 +23,7 @@ export class StorageService {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed?.rows)) {
           const records = parsed.rows.map((row) => NikkeOverloadRecord.fromCompactRow(row));
-          return new OverloadRoster(records, Number(parsed.ts) || Date.now());
+          return new OverloadRoster(records, Number(parsed.ts) || Date.now(), parsed.meta || null);
         }
       }
 
@@ -38,8 +44,12 @@ export class StorageService {
   }
 
   static clear() {
-    localStorage.removeItem(STORAGE_KEYS.ROSTER_DATA);
-    localStorage.removeItem(STORAGE_KEYS.LEGACY_ROWS);
+    try {
+      localStorage.removeItem(STORAGE_KEYS.ROSTER_DATA);
+      localStorage.removeItem(STORAGE_KEYS.LEGACY_ROWS);
+    } catch (err) {
+      console.warn("로컬 스토리지 초기화 실패:", err);
+    }
   }
 }
 
@@ -74,7 +84,10 @@ export class CsvExporter {
   }
 
   static _escape(value) {
-    const str = String(value);
+    let str = String(value);
+    if (str.length > 1 && /^[=+\-@\t\r]/.test(str)) {
+      str = `'${str}`;
+    }
     if (/[",\n\r]/.test(str)) {
       return `"${str.replace(/"/g, '""')}"`;
     }

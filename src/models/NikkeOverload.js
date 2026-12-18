@@ -175,7 +175,7 @@ export class NikkeOverloadRecord {
       case FILTER_TYPES.HIGH_INVEST:
         return this.getTotalLines() >= 8;
       case FILTER_TYPES.REC_COMPLETE:
-        return this.recMatch >= 0 && this.recMatch >= this.recTotal;
+        return this.recTotal > 0 && this.recMatch >= this.recTotal;
       case FILTER_TYPES.REC_10PLUS:
         return this.recMatch >= 10;
       case FILTER_TYPES.ALL:
@@ -215,10 +215,12 @@ export class OverloadRoster {
   /**
    * @param {NikkeOverloadRecord[]} records
    * @param {number} updatedAt
+   * @param {Record<string, any> | null} [meta]
    */
-  constructor(records = [], updatedAt = Date.now()) {
+  constructor(records = [], updatedAt = Date.now(), meta = null) {
     this.records = records;
     this.updatedAt = updatedAt;
+    this.meta = meta && typeof meta === "object" ? meta : null;
   }
 
   get size() {
@@ -271,11 +273,28 @@ export class OverloadRoster {
   }
 
   toPayload() {
-    return {
+    const payload = {
       v: 2,
       ts: this.updatedAt,
       rows: this.records.map((r) => r.toCompactRow()),
     };
+    if (this.meta) {
+      payload.meta = this.meta;
+    }
+    return payload;
+  }
+
+  /**
+   * Parses formatted tier level string like "15/11/9" into numeric array [15, 11, 9].
+   * @param {string} raw
+   * @returns {number[]}
+   */
+  static _parseLevelList(raw) {
+    if (!raw || raw === "-") return [];
+    return String(raw)
+      .split("/")
+      .map((n) => Number(n.trim()))
+      .filter((n) => Number.isFinite(n));
   }
 
   /**
@@ -306,6 +325,19 @@ export class OverloadRoster {
         if (a.recMatch < 0) return 1;
         if (b.recMatch < 0) return -1;
         if (a.recMatch !== b.recMatch) return (a.recMatch - b.recMatch) * dir;
+        return (a.eaV - b.eaV) * dir;
+      }
+      if (sortKey === "elL" || sortKey === "atL") {
+        const lvA = OverloadRoster._parseLevelList(a[sortKey]);
+        const lvB = OverloadRoster._parseLevelList(b[sortKey]);
+        if (lvA.length === 0 && lvB.length === 0) return 0;
+        if (lvA.length === 0) return 1;
+        if (lvB.length === 0) return -1;
+        const maxLen = Math.max(lvA.length, lvB.length);
+        for (let i = 0; i < maxLen; i++) {
+          const diff = (lvA[i] || 0) - (lvB[i] || 0);
+          if (diff !== 0) return diff * dir;
+        }
         return (a.eaV - b.eaV) * dir;
       }
       if (sortKey === "elC") {

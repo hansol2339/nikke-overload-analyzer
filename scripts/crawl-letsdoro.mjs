@@ -7,6 +7,12 @@ const OUTPUT_PATH = path.resolve("data/recommended-overloads.json");
 const MIN_EXPECTED_ITEMS = 50;
 const STAT_KEYWORDS = /(우코|공증|장탄|차속|차댐|크확|크댐|명중|방어)/;
 
+function sortObjectKeys(obj) {
+  return Object.fromEntries(
+    Object.entries(obj || {}).sort(([a], [b]) => a.localeCompare(b, "ko"))
+  );
+}
+
 async function main() {
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({
@@ -18,9 +24,21 @@ async function main() {
     await page.goto(TARGET_URL, { waitUntil: "networkidle", timeout: 60000 });
     await page.waitForSelector("table tbody tr", { timeout: 30000 });
 
-    const items = await page.evaluate((keywordSource) => {
+    const { items, elements } = await page.evaluate((keywordSource) => {
       const statRegex = new RegExp(keywordSource);
-      const result = {};
+      const resultItems = {};
+      const resultElements = {};
+
+      const detectElement = (raw) => {
+        if (!raw) return "";
+        const s = String(raw).toLowerCase();
+        if (/fire|작열/.test(s)) return "작열";
+        if (/water|수냉/.test(s)) return "수냉";
+        if (/wind|풍압/.test(s)) return "풍압";
+        if (/electr|전격/.test(s)) return "전격";
+        if (/iron|철갑/.test(s)) return "철갑";
+        return "";
+      };
 
       for (const row of document.querySelectorAll("table tbody tr")) {
         const cells = row.querySelectorAll("td");
@@ -29,6 +47,15 @@ async function main() {
         const nameLink = cells[0].querySelector("a");
         const name = (nameLink?.textContent || "").replace(/\s+/g, " ").trim();
         if (!name) continue;
+
+        const elemImg = [...cells[0].querySelectorAll("img")]
+          .map((img) => detectElement(`${img.alt || ""} ${img.title || ""} ${img.src || ""}`))
+          .find(Boolean);
+        const elemText = detectElement(cells[0].textContent || "");
+        const detectedElem = elemImg || elemText;
+        if (detectedElem) {
+          resultElements[name] = detectedElem;
+        }
 
         const recCell = cells[1];
         const rawText = (recCell.innerText || "").trim();
@@ -48,11 +75,11 @@ async function main() {
                 .filter((t) => t && statRegex.test(t));
 
         if (parts.length > 0) {
-          result[name] = parts.join(" · ");
+          resultItems[name] = parts.join(" · ");
         }
       }
 
-      return result;
+      return { items: resultItems, elements: resultElements };
     }, STAT_KEYWORDS.source);
 
     const count = Object.keys(items).length;
@@ -67,7 +94,20 @@ async function main() {
       previous = JSON.parse(await fs.readFile(OUTPUT_PATH, "utf8"));
     } catch (_) {}
 
-    if (previous && JSON.stringify(previous.items) === JSON.stringify(items)) {
+    const mergedElements = {
+      ...(previous?.elements || {}),
+      ...elements,
+    };
+
+    const itemsUnchanged =
+      previous &&
+      JSON.stringify(sortObjectKeys(previous.items)) === JSON.stringify(sortObjectKeys(items));
+    const elementsUnchanged =
+      previous &&
+      JSON.stringify(sortObjectKeys(previous.elements || {})) ===
+        JSON.stringify(sortObjectKeys(mergedElements));
+
+    if (itemsUnchanged && elementsUnchanged) {
       console.log(`변경 사항 없음 (기존 ${count}건 유지)`);
       return;
     }
@@ -77,6 +117,7 @@ async function main() {
       updatedAt: new Date().toISOString(),
       count,
       items,
+      ...(Object.keys(mergedElements).length > 0 ? { elements: mergedElements } : {}),
     };
 
     await fs.mkdir(path.dirname(OUTPUT_PATH), { recursive: true });

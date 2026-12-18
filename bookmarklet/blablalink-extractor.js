@@ -5,7 +5,8 @@
  * - Scrapes DOM cards (name, level, element) BEFORE opening a new tab.
  * - Extracts character element from Blablalink API (`element_id`/`element`) and card DOM icon.
  * - Validates `/shiftyspad/nikke-list` card presence before starting API calls.
- * - Supports Base64-encoded `openid` URL parameters.
+ * - Prioritizes `uid` over `openid` in `?uid=<target>&openid=<viewer>` links so viewing
+ *   another player's ShiftyPad always targets the viewed account, not the logged-in viewer.
  * - Zero hardcoded user IDs or cookies.
  */
 
@@ -25,6 +26,7 @@ class ElementDetector {
 class IdentityResolver {
   static CACHE_KEY = "__nk_overload_identity__";
   static DEFAULT_AREA_ID = 83;
+  static URL_ID_KEYS = ["uid", "openuid", "intl_open_id", "intl_openid", "openid", "open_id"];
 
   constructor(headers) {
     this.headers = headers;
@@ -32,54 +34,61 @@ class IdentityResolver {
 
   static parseId(raw) {
     if (!raw) return null;
-    const str = decodeURIComponent(String(raw)).trim();
+    let str = String(raw).trim();
+    for (let i = 0; i < 2; i++) {
+      try {
+        const decoded = decodeURIComponent(str);
+        if (decoded === str) break;
+        str = decoded;
+      } catch (_) {
+        break;
+      }
+    }
+    str = str.trim();
     if (/^\d{8,}$/.test(str)) return str;
+
+    const dashTail = str.match(/(\d{8,})$/);
+    if (dashTail && /^\d+-\d{8,}$/.test(str)) return dashTail[1];
+
     try {
       const b64 = str.replace(/-/g, "+").replace(/_/g, "/");
       const decoded = atob(b64.padEnd(b64.length + ((4 - (b64.length % 4)) % 4), "="));
-      const match = decoded.match(/(\d{8,})$/);
-      if (match) return match[1];
+      const matches = decoded.match(/\d{8,}/g);
+      if (matches && matches.length > 0) return matches.at(-1);
     } catch (_) {}
     return null;
   }
 
   async resolve() {
-    let openId = null;
-    let areaId = null;
-
     const fromUrl = this._fromUrl();
-    openId = fromUrl.openId;
-    areaId = fromUrl.areaId;
+    let openId = fromUrl.openId;
+    let areaId = fromUrl.areaId;
+    const fromUrlParam = fromUrl.hasParam;
 
-    if (!openId) {
+    if (!openId && !fromUrlParam) {
       const fromApi = await this._fromUserEndpoints();
       openId = fromApi.openId || openId;
       areaId = areaId || fromApi.areaId;
     }
 
-    if (!openId) {
+    if (!openId && !fromUrlParam) {
       const fromCookie = this._fromCookies();
       openId = fromCookie.openId || openId;
       areaId = areaId || fromCookie.areaId;
     }
 
-    if (!openId) {
+    if (!openId && !fromUrlParam) {
       const fromStorage = this._fromWebStorage();
       openId = fromStorage.openId || openId;
       areaId = areaId || fromStorage.areaId;
     }
 
     if (!openId) {
-      const fromCache = this._fromCache();
-      openId = fromCache.openId || openId;
-      areaId = areaId || fromCache.areaId;
-    }
-
-    if (!openId) {
-      const fromPrompt = this._fromPrompt();
+      const cached = fromUrlParam ? null : this._fromCache();
+      const fromPrompt = this._fromPrompt(fromUrlParam, cached?.openId || "");
       if (!fromPrompt) return null;
       openId = fromPrompt.openId;
-      areaId = areaId || fromPrompt.areaId;
+      areaId = areaId || fromPrompt.areaId || cached?.areaId || null;
     }
 
     const identity = {
@@ -87,9 +96,11 @@ class IdentityResolver {
       nikke_area_id: Number(areaId || IdentityResolver.DEFAULT_AREA_ID),
     };
 
-    try {
-      localStorage.setItem(IdentityResolver.CACHE_KEY, JSON.stringify(identity));
-    } catch (_) {}
+    if (!fromUrlParam) {
+      try {
+        localStorage.setItem(IdentityResolver.CACHE_KEY, JSON.stringify(identity));
+      } catch (_) {}
+    }
 
     return identity;
   }
@@ -107,21 +118,31 @@ class IdentityResolver {
       : null;
 
     let openId = null;
-    for (const key of ["intl_open_id", "openid", "open_id", "uid"]) {
-      const pid = IdentityResolver.parseId(qs.get(key) || hq?.get(key));
-      if (pid) {
-        openId = pid;
-        break;
+    let hasParam = false;
+    for (const key of IdentityResolver.URL_ID_KEYS) {
+      const raw = qs.get(key) || hq?.get(key);
+      if (raw) {
+        hasParam = true;
+        const pid = IdentityResolver.parseId(raw);
+        if (pid) {
+          openId = pid;
+          break;
+        }
       }
     }
-    const rawArea = qs.get("nikke_area_id") || qs.get("area_id") || hq?.get("nikke_area_id");
+    const rawArea =
+      qs.get("nikke_area_id") ||
+      qs.get("area_id") ||
+      hq?.get("nikke_area_id") ||
+      hq?.get("area_id");
     const areaId = rawArea && /^\d+$/.test(rawArea) ? Number(rawArea) : null;
-    return { openId, areaId };
+    return { openId, areaId, hasParam };
   }
 
   async _fromUserEndpoints() {
     const endpoints = [
       "https://api.blablalink.com/api/ugc/direct/standalonesite/User/GetUserGamePlayerInfo",
+      "https://api.blablalink.com/api/game/proxy/Game/GetUserGamePlayerInfo",
       "https://api.blablalink.com/api/game/proxy/Game/GetUserProfile",
     ];
     for (const url of endpoints) {
@@ -140,7 +161,9 @@ class IdentityResolver {
   }
 
   _fromCookies() {
-    const mOpen = document.cookie.match(/(?:^|;\s*)(?:game_openid|intl_open_id|openid)=([^;]+)/i);
+    const mOpen = document.cookie.match(
+      /(?:^|;\s*)(?:game_openid|intl_open_id|intl_openid|openid|openuid)=([^;]+)/i
+    );
     const mArea = document.cookie.match(/(?:^|;\s*)(?:nikke_area_id|game_area_id|area_id)=(\d+)/i);
     const openId = mOpen ? IdentityResolver.parseId(mOpen[1]) : null;
     const areaId = mArea ? Number(mArea[1]) : null;
@@ -156,7 +179,13 @@ class IdentityResolver {
           const key = store.key(i);
           if (key === IdentityResolver.CACHE_KEY) continue;
           const raw = store.getItem(key);
-          if (!raw || (!raw.includes("open_id") && !raw.includes("openid") && !raw.includes("area_id"))) {
+          if (
+            !raw ||
+            (!raw.includes("open_id") &&
+              !raw.includes("openid") &&
+              !raw.includes("openuid") &&
+              !raw.includes("area_id"))
+          ) {
             continue;
           }
           try {
@@ -183,14 +212,24 @@ class IdentityResolver {
     return { openId: null, areaId: null };
   }
 
-  _fromPrompt() {
-    const input = prompt(
-      "유저 ID를 자동 감지하지 못했습니다.\n블라블라링크 프로필 URL 또는 숫자 ID(intl_open_id)를 입력하세요:"
-    );
+  _fromPrompt(fromUrlParam, defaultValue = "") {
+    const message = fromUrlParam
+      ? "URL의 타인 계정 ID를 해석하지 못했습니다.\n대상 프로필 URL 또는 숫자 ID(intl_open_id)를 입력하세요:"
+      : "유저 ID를 자동 감지하지 못했습니다.\n블라블라링크 프로필 URL 또는 숫자 ID(intl_open_id)를 입력하세요:";
+    const input = prompt(message, defaultValue);
     if (!input) return null;
-    const mParam = input.match(/(?:intl_open_id|openid|open_id)=([^&\s]+)/i);
-    const openId =
-      IdentityResolver.parseId(mParam ? mParam[1] : input) || input.match(/(\d{10,})/)?.[1] || null;
+
+    let openId = null;
+    for (const key of IdentityResolver.URL_ID_KEYS) {
+      const match = input.match(new RegExp(`(?:^|[?&\\s])${key}=([^&\\s]+)`, "i"));
+      if (match) {
+        openId = IdentityResolver.parseId(match[1]);
+        if (openId) break;
+      }
+    }
+    if (!openId) {
+      openId = IdentityResolver.parseId(input) || input.match(/(\d{10,})/)?.[1] || null;
+    }
     if (!openId) {
       alert("올바른 프로필 URL 또는 숫자 ID를 찾을 수 없습니다.");
       return null;
@@ -210,7 +249,10 @@ class IdentityResolver {
       }
       for (const [k, v] of Object.entries(node)) {
         const lk = k.toLowerCase();
-        if (!result.openId && ["intl_open_id", "openid", "open_id", "game_openid"].includes(lk)) {
+        if (
+          !result.openId &&
+          ["intl_open_id", "intl_openid", "openid", "open_id", "game_openid", "openuid"].includes(lk)
+        ) {
           const pid = IdentityResolver.parseId(v);
           if (pid) result.openId = pid;
         }
@@ -298,4 +340,220 @@ class DomMetadataScraper {
       .filter((el) => {
         const text = el.innerText || "";
         const width = el.getBoundingClientRect().width;
-        return text.includes("LV.") && text.length < 60 &&
+        return text.includes("LV.") && text.length < 60 && el.querySelector("img") && width > 60 && width < 250;
+      })
+      .map((el) => {
+        const lines = el.innerText
+          .split("\n")
+          .map((s) => s.trim())
+          .filter(Boolean);
+        const lvMatch = el.innerText.match(/LV\.\s*(\d+)/);
+        const elemImg =
+          [...el.querySelectorAll("img")].find((img) => /element/i.test(img.alt || "")) ||
+          el.querySelector("img");
+        const attrText = [
+          elemImg?.alt || "",
+          elemImg?.title || "",
+          elemImg?.src || "",
+          elemImg?.className || "",
+        ].join(" ");
+
+        return {
+          n: lines.at(-1),
+          lv: lvMatch ? Number(lvMatch[1]) : 1,
+          attr: ElementDetector.parse(attrText),
+        };
+      })
+      .filter((item, idx, arr) => item.n && arr.findIndex((x) => x.n === item.n) === idx);
+  }
+}
+
+class PayloadBuilder {
+  static OPTION_KEYS = ["head", "torso", "arm", "leg"].flatMap((part) =>
+    [1, 2, 3].map((slot) => `${part}_equip_option${slot}_id`)
+  );
+
+  static TYPE_MAP = {
+    IncElementDmg: "el",
+    StatAtk: "at",
+    StatAmmoLoad: "am",
+    StatChargeTime: "cs",
+    StatChargeDamage: "cd",
+    StatCritical: "cr",
+    StatCriticalDamage: "cm",
+    StatAccuracyCircle: "hi",
+    StatDef: "df",
+  };
+
+  static build({ identity, cards, charMap, details, effectMap }) {
+    const infoMap = {};
+    [...details]
+      .sort((a, b) => (b.combat || 0) - (a.combat || 0))
+      .forEach((detail, idx) => {
+        infoMap[detail.name_code] = cards[idx] || {
+          n: `ID_${detail.name_code}`,
+          lv: detail.lv || 1,
+          attr: "",
+        };
+      });
+
+    const rows = [];
+    for (const detail of details) {
+      const stats = {
+        el: { c: 0, v: 0, l: [] },
+        at: { c: 0, v: 0, l: [] },
+        am: { c: 0, v: 0 },
+        cs: { c: 0, v: 0 },
+        cd: { c: 0, v: 0 },
+        cr: { c: 0, v: 0 },
+        cm: { c: 0, v: 0 },
+        hi: { c: 0, v: 0 },
+        df: { c: 0, v: 0 },
+      };
+
+      let total = 0;
+      for (const key of PayloadBuilder.OPTION_KEYS) {
+        const eff = effectMap[detail[key]];
+        if (!eff) continue;
+        total += 1;
+        const bucket = stats[PayloadBuilder.TYPE_MAP[eff.t]];
+        if (bucket) {
+          bucket.c += 1;
+          bucket.v += eff.v;
+          if (bucket.l) bucket.l.push(eff.l);
+        }
+      }
+
+      if (!total) continue;
+
+      const info = infoMap[detail.name_code] || {
+        n: `ID_${detail.name_code}`,
+        lv: detail.lv || 1,
+        attr: "",
+      };
+      const charObj = charMap[detail.name_code] || {};
+      const attr =
+        ElementDetector.parse(
+          detail.element_id || detail.element || charObj.element_id || charObj.element
+        ) ||
+        info.attr ||
+        "";
+
+      const row = {
+        n: info.n,
+        lv: info.lv,
+        eaC: stats.el.c + stats.at.c,
+        eaV: +(stats.el.v + stats.at.v).toFixed(2),
+        elL: stats.el.l.sort((a, b) => b - a).join("/") || "-",
+        atL: stats.at.l.sort((a, b) => b - a).join("/") || "-",
+      };
+      if (attr) row.attr = attr;
+      for (const key of Object.keys(stats)) {
+        row[`${key}C`] = stats[key].c;
+        row[`${key}V`] = +stats[key].v.toFixed(2);
+      }
+      rows.push(row);
+    }
+
+    const meta = {
+      openId: identity.intl_open_id,
+      areaId: identity.nikke_area_id,
+    };
+    if (cards.length !== details.length) {
+      meta.domMismatch = true;
+      meta.domCount = cards.length;
+      meta.apiCount = details.length;
+    }
+
+    return { v: 2, ts: Date.now(), meta, rows };
+  }
+
+  static async compress(obj) {
+    const bytes = new TextEncoder().encode(JSON.stringify(obj));
+    const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream("deflate-raw"));
+    const arr = new Uint8Array(await new Response(stream).arrayBuffer());
+    let bin = "";
+    for (let i = 0; i < arr.length; i += 0x8000) {
+      bin += String.fromCharCode(...arr.subarray(i, i + 0x8000));
+    }
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+}
+
+export async function runBookmarklet(targetAppUrl) {
+  if (!/(^|\.)blablalink\.com$/i.test(location.hostname)) {
+    alert("블라블라링크(blablalink.com) 니케 도감 페이지에서 실행해 주세요.");
+    return;
+  }
+
+  const cards = DomMetadataScraper.scrapeCards();
+  if (!cards.length) {
+    alert(
+      "니케 카드가 감지되지 않았습니다.\n시프티패드 → 니케 도감(/shiftyspad/nikke-list) 화면에서 실행해 주세요."
+    );
+    return;
+  }
+
+  const win = window.open("", "_blank");
+  if (win) {
+    win.document.title = "NIKKE 오버로드 수집 중...";
+    win.document.body.innerHTML =
+      '<div style="background:rgb(15,17,26);color:rgb(229,231,235);font-family:sans-serif;min-height:100vh;display:flex;align-items:center;justify-content:center;margin:0"><p>블라블라링크에서 오버로드 데이터를 수집·압축하는 중입니다...</p></div>';
+  }
+  const closeWin = () => {
+    try {
+      if (win && !win.closed) win.close();
+    } catch (_) {}
+  };
+
+  const headers = {
+    "Content-Type": "application/json",
+    "x-channel-type": "2",
+    "x-language": "ko",
+  };
+  const resolver = new IdentityResolver(headers);
+  const apiClient = new BlablalinkApiClient(headers);
+
+  try {
+    const identity = await resolver.resolve();
+    if (!identity) {
+      closeWin();
+      return;
+    }
+
+    const fetched = await apiClient.fetchAllCharacterData(identity);
+    if (!fetched) {
+      closeWin();
+      resolver.clearCache();
+      alert("니케 목록 조회 실패 (로그인 상태 및 시프티패드 공개 설정을 확인해 주세요)");
+      return;
+    }
+
+    const payload = PayloadBuilder.build({ identity, cards, ...fetched });
+
+    if (win && !win.closed && typeof CompressionStream !== "undefined") {
+      const token = await PayloadBuilder.compress(payload);
+      win.location.href = `${targetAppUrl}#d=${token}`;
+    } else {
+      closeWin();
+      const text = JSON.stringify(payload);
+      try {
+        await navigator.clipboard.writeText(text);
+        alert(
+          `팝업 차단 또는 브라우저 제약으로 클립보드에 복사했습니다 (${payload.rows.length}명).\n웹앱의 데이터 가져오기 창에 붙여넣어 주세요.`
+        );
+      } catch (_) {
+        const anchor = document.createElement("a");
+        anchor.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+        anchor.download = "nikke_overload_data.json";
+        anchor.click();
+        alert(
+          `클립보드 복사 권한이 만료되어 JSON 파일로 다운로드했습니다 (${payload.rows.length}명).\n웹앱의 JSON 파일 선택으로 불러와 주세요.`
+        );
+      }
+    }
+  } catch (err) {
+    closeWin();
+    alert(`오류 발생: ${err?.message || err}`);
+  }
+}
