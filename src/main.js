@@ -2,7 +2,7 @@
  * @fileoverview Main application controller orchestrating models, services, and UI views.
  */
 
-import { BLABLALINK_CONFIG, DEMO_SAMPLE_ROWS, FILTER_TYPES } from "./config/constants.js";
+import { BLABLALINK_CONFIG, FILTER_TYPES } from "./config/constants.js";
 import { OverloadRoster } from "./models/NikkeOverload.js";
 import { CodecService } from "./services/CodecService.js";
 import { DataParserService } from "./services/DataParserService.js";
@@ -35,7 +35,6 @@ export class NikkeOverloadApp {
     });
     this.importView = new ImportModalView({
       onImportJson: (text) => this.handleManualImport(text),
-      onLoadDemo: () => this.handleLoadDemo(),
       onCopyBookmarklet: () => this.handleCopyBookmarklet(),
     });
 
@@ -157,13 +156,6 @@ export class NikkeOverloadApp {
     } catch (err) {
       this.toast.show(err.message, "error");
     }
-  }
-
-  handleLoadDemo() {
-    const roster = DataParserService.parse({ v: 2, ts: Date.now(), rows: DEMO_SAMPLE_ROWS });
-    this._applyRoster(roster);
-    this.render();
-    this.toast.show("샘플 데이터(5명)를 불러왔습니다.", "info");
   }
 
   async handleCopyBookmarklet() {
