@@ -77,6 +77,7 @@ export class OverloadTableView {
   _renderHeader() {
     const groupTextClass = {
       base: "text-gray-300",
+      elem: "text-sky-300",
       rec: "text-cyan-400",
       ea: "text-purple-400",
       el: "text-rose-400",
@@ -86,14 +87,22 @@ export class OverloadTableView {
     };
 
     this.theadRow.innerHTML = TABLE_COLUMNS.map((col) => {
-      const sticky = col.sticky
-        ? "sticky left-0 z-20 bg-[#191e2b] text-left min-w-[130px] px-4"
+      if (col.key === "rowNum") {
+        return `<th class="py-3.5 px-1 w-[44px] min-w-[44px] max-w-[44px] sticky left-0 z-30 bg-[#191e2b] text-center text-gray-500 border-r border-gray-800/60 select-none whitespace-nowrap">${col.label}</th>`;
+      }
+
+      const sticky = col.key === "n"
+        ? "sticky left-[44px] z-20 bg-[#191e2b] text-left min-w-[130px] px-4 border-r border-gray-800/60"
         : col.key === "recText"
           ? "text-left px-3"
           : "text-center px-2.5";
       const border = col.borderRight ? "border-r border-gray-800" : "";
       const color = groupTextClass[col.group] || "text-gray-400";
-      return `<th data-k="${col.key}" class="py-3.5 ${sticky} ${border} ${color} cursor-pointer select-none hover:bg-gray-800/70 transition-colors whitespace-nowrap">${col.label} <span class="sort-icon opacity-40">↕</span></th>`;
+      const cursor = col.sortable === false ? "" : "cursor-pointer hover:bg-gray-800/70";
+      const dataAttr = col.sortable === false ? "" : `data-k="${col.key}"`;
+      const icon = col.sortable === false ? "" : ' <span class="sort-icon opacity-40">↕</span>';
+
+      return `<th ${dataAttr} class="py-3.5 ${sticky} ${border} ${color} ${cursor} select-none transition-colors whitespace-nowrap">${col.label}${icon}</th>`;
     }).join("");
 
     this.theadRow.querySelectorAll("th[data-k]").forEach((th) => {
@@ -108,7 +117,7 @@ export class OverloadTableView {
       this.tbody.innerHTML = `
         <tr>
           <td colspan="${TABLE_COLUMNS.length}" class="py-14 text-center text-gray-500">
-            데이터가 없습니다. 상단 <strong class="text-indigo-400">북마크릿 / 가져오기</strong> 패널에서 데이터를 불러오거나 샘플 데이터를 체험해 보세요.
+            데이터가 없습니다. 상단 <strong class="text-indigo-400">북마크릿 / 가져오기</strong> 안내에 따라 Blablalink 니케 도감에서 데이터를 불러와 주세요.
           </td>
         </tr>`;
       return;
@@ -124,7 +133,7 @@ export class OverloadTableView {
       return;
     }
 
-    this.tbody.innerHTML = records.map((row) => this._renderRow(row)).join("");
+    this.tbody.innerHTML = records.map((row, idx) => this._renderRow(row, idx)).join("");
   }
 
   _updateSortIndicators(sortKey, ascending) {
@@ -148,7 +157,7 @@ export class OverloadTableView {
     });
   }
 
-  _renderRow(record) {
+  _renderRow(record, rowIndex) {
     const groupCellClass = {
       ea: "text-purple-300 bg-purple-950/20",
       el: "text-rose-300 bg-rose-950/20",
@@ -157,16 +166,42 @@ export class OverloadTableView {
       sub: "text-gray-300",
     };
 
+    const elementBadgeClass = {
+      작열: "bg-red-950/70 text-red-300 border-red-700/70",
+      수냉: "bg-sky-950/70 text-sky-300 border-sky-700/70",
+      풍압: "bg-emerald-950/70 text-emerald-300 border-emerald-700/70",
+      철갑: "bg-amber-950/70 text-amber-300 border-amber-700/70",
+      전격: "bg-purple-950/70 text-purple-300 border-purple-700/70",
+    };
+
     const cells = TABLE_COLUMNS.map((col) => {
       const rawVal = record[col.key];
       const border = col.borderRight ? "border-r border-gray-800" : "";
 
+      if (col.key === "rowNum") {
+        return `<td class="py-2.5 px-1 w-[44px] min-w-[44px] max-w-[44px] text-center text-gray-500 font-mono text-[11px] tabular-nums sticky left-0 z-10 bg-[#141824] group-hover:bg-[#1c2333] border-r border-gray-800/60 whitespace-nowrap">${rowIndex + 1}</td>`;
+      }
       if (col.key === "n") {
-        return `<td class="py-2.5 px-4 font-semibold text-white sticky left-0 z-10 bg-[#141824] border-r border-gray-800/60 whitespace-nowrap">${this._escapeHtml(rawVal)}</td>`;
+        return `<td class="py-2.5 px-4 font-semibold text-white sticky left-[44px] z-10 bg-[#141824] group-hover:bg-[#1c2333] border-r border-gray-800/60 whitespace-nowrap">${this._escapeHtml(rawVal)}</td>`;
       }
       if (col.key === "lv") {
         const lvColor = rawVal > 1 ? "text-emerald-400 font-medium" : "text-gray-500";
         return `<td class="py-2.5 px-2.5 text-center ${lvColor} ${border}">${rawVal}</td>`;
+      }
+      if (col.key === "element") {
+        if (!rawVal || rawVal === "-") {
+          return `<td class="py-2.5 px-2.5 text-center text-gray-600 ${border}">-</td>`;
+        }
+        const badges = String(rawVal)
+          .split("/")
+          .map((elem) => {
+            const label = this._escapeHtml(elem.trim());
+            const tone =
+              elementBadgeClass[elem.trim()] || "bg-gray-800 text-gray-300 border-gray-700";
+            return `<span class="inline-block px-1.5 py-0.5 rounded border text-[11px] font-semibold leading-tight ${tone}">${label}</span>`;
+          })
+          .join(" ");
+        return `<td class="py-2 px-2.5 text-center whitespace-nowrap ${border}">${badges}</td>`;
       }
       if (col.key === "recText") {
         if (!rawVal || rawVal === "-") {
@@ -218,7 +253,7 @@ export class OverloadTableView {
       return `<td class="py-2.5 px-2.5 text-center whitespace-nowrap ${bgText} ${weight} ${mono} ${dim} ${border}">${display}</td>`;
     }).join("");
 
-    return `<tr class="hover:bg-gray-800/40 transition-colors border-b border-gray-800/50">${cells}</tr>`;
+    return `<tr class="group hover:bg-gray-800/40 transition-colors border-b border-gray-800/50">${cells}</tr>`;
   }
 
   _escapeHtml(str) {
@@ -231,7 +266,7 @@ export class OverloadTableView {
 }
 
 export class ImportModalView {
-  constructor({ onImportJson, onLoadDemo, onCopyBookmarklet }) {
+  constructor({ onImportJson, onCopyBookmarklet }) {
     this.panel = document.getElementById("importPanel");
     this.closeBtn = document.getElementById("btnCloseImport");
     this.dragLink = document.getElementById("bookmarkletDragLink");
@@ -240,11 +275,9 @@ export class ImportModalView {
     this.jsonTextarea = document.getElementById("jsonInput");
     this.fileInput = document.getElementById("jsonFileInput");
     this.submitBtn = document.getElementById("btnProcessData");
-    this.demoBtn = document.getElementById("btnLoadDemo");
 
     this.closeBtn.addEventListener("click", () => this.hide());
     this.copyBtn.addEventListener("click", () => onCopyBookmarklet());
-    this.demoBtn.addEventListener("click", () => onLoadDemo());
     this.submitBtn.addEventListener("click", () => onImportJson(this.jsonTextarea.value));
 
     this.fileInput.addEventListener("change", async (event) => {
