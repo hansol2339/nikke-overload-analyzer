@@ -72,10 +72,10 @@
         <div>
           <h2 class="text-base font-semibold text-white flex items-center gap-2">
             <i data-lucide="zap" class="w-4 h-4 text-indigo-400"></i>
-            원클릭 북마크릿 연동 (유저 ID 자동 감지)
+            원클릭 북마크릿 연동 (3단계 간편 가이드)
           </h2>
           <p class="text-xs text-gray-400 mt-1">
-            아래 버튼을 북마크 바로 끌어다 놓은 뒤, 로그인된 <a href="https://www.blablalink.com/" target="_blank" rel="noopener noreferrer" class="text-indigo-400 hover:underline">Blablalink 시프티패드 → 니케 도감(/shiftyspad/nikke-list)</a>에서 클릭하면 새 탭으로 자동 전송됩니다.
+            최초 1회만 북마크를 등록해 두면, 이후에는 니케 도감에서 북마크 클릭 한 번으로 오버로드 표가 자동 생성됩니다.
           </p>
         </div>
         <button id="btnCloseImport" class="text-gray-400 hover:text-white hidden" aria-label="닫기">
@@ -83,18 +83,60 @@
         </button>
       </div>
 
+      <!-- 3-Step Visual Guide -->
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+        <div class="bg-gray-950/70 border border-gray-800 rounded-xl p-3.5 space-y-2">
+          <div class="flex items-center gap-2 font-semibold text-indigo-300">
+            <span class="w-5 h-5 rounded-full bg-indigo-600/30 border border-indigo-500/50 flex items-center justify-center text-[11px]">1</span>
+            북마크 등록 (최초 1회)
+          </div>
+          <p class="text-gray-400 leading-relaxed">
+            아래 보라색 버튼을 브라우저 상단 <strong class="text-gray-200">북마크 바</strong>로 끌어다 놓으세요.
+            <span class="block text-[11px] text-gray-500 mt-1">북마크 바 단축키: <kbd class="px-1 py-0.5 bg-gray-800 rounded text-gray-300">Ctrl+Shift+B</kbd></span>
+          </p>
+        </div>
+
+        <div class="bg-gray-950/70 border border-gray-800 rounded-xl p-3.5 space-y-2">
+          <div class="flex items-center gap-2 font-semibold text-indigo-300">
+            <span class="w-5 h-5 rounded-full bg-indigo-600/30 border border-indigo-500/50 flex items-center justify-center text-[11px]">2</span>
+            니케 도감 페이지 열기
+          </div>
+          <p class="text-gray-400 leading-relaxed">
+            아래 버튼으로 <strong class="text-gray-200">Blablalink 니케 도감</strong>을 현재 브라우저에서 열고 로그인 상태를 확인하세요.
+          </p>
+          <a href="https://www.blablalink.com/shiftyspad/nikke-list" class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-sky-600/20 hover:bg-sky-600/30 text-sky-300 border border-sky-700/60 rounded-lg font-semibold transition-colors">
+            <i data-lucide="globe" class="w-3.5 h-3.5"></i> Blablalink 니케 도감 이동
+          </a>
+        </div>
+
+        <div class="bg-gray-950/70 border border-gray-800 rounded-xl p-3.5 space-y-2">
+          <div class="flex items-center gap-2 font-semibold text-indigo-300">
+            <span class="w-5 h-5 rounded-full bg-indigo-600/30 border border-indigo-500/50 flex items-center justify-center text-[11px]">3</span>
+            북마크 클릭으로 자동 수집
+          </div>
+          <p class="text-gray-400 leading-relaxed">
+            니케 목록이 화면에 보이면 저장해 둔 <strong class="text-gray-200">니케 오버로드 분석기</strong> 북마크를 클릭하세요. 새 탭에 결과가 자동 표시됩니다.
+          </p>
+        </div>
+      </div>
+
+      <!-- PWA Tip -->
+      <div class="bg-amber-950/30 border border-amber-800/50 rounded-lg px-3.5 py-2.5 text-[11px] text-amber-200/90 flex items-start gap-2">
+        <i data-lucide="info" class="w-4 h-4 text-amber-400 shrink-0 mt-0.5"></i>
+        <span>
+          <strong>Blablalink 앱(PWA) 창으로 열려 북마크 바가 안 보일 때:</strong>
+          앱 창 우측 상단 <code class="px-1 bg-black/40 rounded">⋮</code> 메뉴에서 <strong>Chrome에서 열기</strong>를 누르거나,
+          주소창에 <code class="px-1 bg-black/40 rounded">chrome://apps</code> 입력 → Blablalink 우클릭 → 앱 설정에서 <strong>지원되는 링크 열기</strong>를 꺼주세요.
+        </span>
+      </div>
+
       <!-- Bookmarklet Box -->
       <div class="bg-gray-950/70 border border-gray-800 rounded-xl p-4 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="flex items-center gap-2.5">
-            <a id="bookmarkletDragLink" href="#" onclick="return false;" title="북마크 바로 드래그하세요" class="px-3.5 py-2 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white text-xs font-bold rounded-lg shadow cursor-grab active:cursor-grabbing flex items-center gap-1.5">
-              <i data-lucide="grip-vertical" class="w-3.5 h-3.5"></i>
-              니케 오버로드 분석기 (북마크 바로 드래그)
-            </a>
-            <button id="btnLoadDemo" class="px-3 py-2 bg-gray-800 hover:bg-gray-700 text-gray-200 text-xs font-medium rounded-lg border border-gray-700 transition-colors">
-              샘플 데이터 체험
-            </button>
-          </div>
+          <a id="bookmarkletDragLink" href="#" onclick="return false;" title="북마크 바로 드래그하세요" class="px-4 py-2 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white text-xs font-bold rounded-lg shadow cursor-grab active:cursor-grabbing flex items-center gap-1.5">
+            <i data-lucide="grip-vertical" class="w-3.5 h-3.5"></i>
+            니케 오버로드 분석기 (북마크 바로 드래그)
+          </a>
           <span class="text-[11px] text-gray-500">※ 현재 배포 도메인으로 자동 바인딩됩니다</span>
         </div>
 
